@@ -18,3 +18,8 @@
 - History: visits recorded via Chromium's HistoryService (http/https only,
   credentials stripped); chrome://history page with search, delete, clear all
   and paging under a strict CSP; Ctrl+H; chrome:// URLs typable in the omnibox.
+- Bookmarks: BookmarkModel per profile, star button and Ctrl+D, bookmarks bar
+  (Ctrl+Shift+B), chrome://bookmarks manager (Ctrl+Shift+O). OSCryptAsync
+  set up with the desktop keyring (Secret Service) for encrypting profile data.
+- velocity.pak now includes component strings; velocity_unittests has its own
+  launcher that loads it.

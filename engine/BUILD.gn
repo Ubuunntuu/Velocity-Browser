@@ -7,12 +7,16 @@ source_set("velocity_lib") {
   sources = [
     "app/velocity_main_delegate.cc",
     "app/velocity_main_delegate.h",
+    "browser/bookmark_bar_view.cc",
+    "browser/bookmark_bar_view.h",
     "browser/history_tab_helper.cc",
     "browser/history_tab_helper.h",
     "browser/tab_logic.cc",
     "browser/tab_logic.h",
     "browser/tab_strip_view.cc",
     "browser/tab_strip_view.h",
+    "browser/velocity_bookmark_client.cc",
+    "browser/velocity_bookmark_client.h",
     "browser/velocity_browser_context.cc",
     "browser/velocity_browser_context.h",
     "browser/velocity_browser_main_parts.cc",
@@ -23,6 +27,9 @@ source_set("velocity_lib") {
     "browser/velocity_views_delegate.h",
     "browser/velocity_window.cc",
     "browser/velocity_window.h",
+    "browser/webui/bookmarks_resources.h",
+    "browser/webui/bookmarks_ui.cc",
+    "browser/webui/bookmarks_ui.h",
     "browser/webui/history_resources.h",
     "browser/webui/history_ui.cc",
     "browser/webui/history_ui.h",
@@ -33,6 +40,8 @@ source_set("velocity_lib") {
   ]
   deps = [
     "//base",
+    "//components/bookmarks/browser",
+    "//components/bookmarks/common",
     "//components/embedder_support:user_agent",
     "//components/history/content/browser",
     "//components/history/core/browser",
@@ -41,6 +50,10 @@ source_set("velocity_lib") {
     "//content/public/browser",
     "//content/public/common",
     "//content/public/renderer",
+    "//components/os_crypt/async/browser",
+    "//components/os_crypt/async/browser:freedesktop_secret_key_provider",
+    "//components/os_crypt/async/browser:posix_key_provider",
+    "//components/os_crypt/async/common",
     "//net",
     "//services/network/public/mojom",
     "//ui/aura",
@@ -68,15 +81,21 @@ executable("velocity") {
 }
 
 test("velocity_unittests") {
+  data_deps = [ ":pak" ]  # components need their localized strings
   sources = [
     "browser/omnibox_unittest.cc",
+    "browser/bookmark_toggle_unittest.cc",
     "browser/history_tab_helper_unittest.cc",
     "browser/tab_logic_unittest.cc",
     "common/security_flags_unittest.cc",
+    "test/run_all_unittests.cc",
   ]
   deps = [
     ":velocity_lib",
-    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//ui/base",
+    "//components/bookmarks/browser",
+    "//components/bookmarks/test",
     "//url",
     "//testing/gtest",
   ]
@@ -87,6 +106,7 @@ test("velocity_unittests") {
 repack("pak") {
   sources = [
     "$root_gen_dir/base/tracing/protos/tracing_proto_resources.pak",
+    "$root_gen_dir/components/strings/components_strings_en-US.pak",
     "$root_gen_dir/content/browser/devtools/devtools_resources.pak",
     "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
     "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
@@ -117,6 +137,7 @@ repack("pak") {
   ]
   deps = [
     "//base/tracing/protos:chrome_track_event_resources",
+    "//components/strings:components_strings",
     "//content:content_resources",
     "//content/browser/devtools:devtools_resources",
     "//content/browser/resources",

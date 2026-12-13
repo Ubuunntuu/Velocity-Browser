@@ -27,7 +27,13 @@
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget_delegate.h"
 #include "content/public/common/url_constants.h"
+#include "components/bookmarks/browser/bookmark_model.h"
+#include "content/public/browser/page_navigator.h"
+#include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/history_tab_helper.h"
+#include "velocity/browser/velocity_bookmark_client.h"
+#include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/webui/history_ui.h"
 
@@ -39,7 +45,7 @@ constexpr SkColor kPanel = SkColorSetRGB(0x1e, 0x20, 0x28);
 
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
-  kShowHistory,
+  kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
   kReload, kBack, kForward,
 };
 
@@ -74,6 +80,9 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_L, kCtrl, Command::kFocusOmnibox},
     {ui::VKEY_F6, 0, Command::kFocusOmnibox},
     {ui::VKEY_H, kCtrl, Command::kShowHistory},
+    {ui::VKEY_O, kCtrlShift, Command::kShowBookmarks},
+    {ui::VKEY_D, kCtrl, Command::kToggleBookmark},
+    {ui::VKEY_B, kCtrlShift, Command::kToggleBookmarkBar},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -214,7 +223,26 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
   bar->SetFlexForView(omnibox_, 1);  // omnibox takes the toolbar's spare width
+  star_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) w->ToggleBookmarkForActiveTab();
+          },
+          weak),
+      u"☆"));
+  star_->SetTooltipText(u"Bookmark this page (Ctrl+D)");
+  star_->SetAccessibleName(u"Bookmark this page");
   root->AddChildView(std::move(toolbar));
+
+  bookmark_bar_ = root->AddChildView(std::make_unique<BookmarkBarView>(
+      bookmark_model(),
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w, const GURL& url,
+             WindowOpenDisposition disposition) {
+            if (w) w->OpenURL(url, disposition);
+          },
+          weak)));
+  if (bookmark_model()) bookmark_model()->AddObserver(this);
 
   web_view_ = root->AddChildView(
       std::make_unique<views::WebView>(browser_context_));
@@ -223,12 +251,15 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
 
 VelocityWindow::~VelocityWindow() {
   weak_factory_.InvalidateWeakPtrs();
+  if (bookmark_model()) bookmark_model()->RemoveObserver(this);
   std::erase(Windows(), this);
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
   web_view_->SetWebContents(nullptr);
   web_view_ = nullptr;
   tab_strip_ = nullptr;
+  bookmark_bar_ = nullptr;
+  star_ = nullptr;
   omnibox_ = nullptr;
   back_ = nullptr;
   forward_ = nullptr;
@@ -313,20 +344,58 @@ void VelocityWindow::NewTab() {
   AddTab(NewContents(), tabs_.size(), /*foreground=*/true);
 }
 
-void VelocityWindow::ShowHistory() {
-  const GURL history_url(std::string(content::kChromeUIScheme) + "://" +
-                         kHistoryHost + "/");
-  for (size_t i = 0; i < tabs_.size(); ++i) {  // reuse an open history tab
+void VelocityWindow::ShowInternalPage(const char* host) {
+  for (size_t i = 0; i < tabs_.size(); ++i) {  // reuse an open tab
     const GURL& url = tabs_[i]->GetVisibleURL();
-    if (url.SchemeIs(content::kChromeUIScheme) && url.host() == kHistoryHost) {
+    if (url.SchemeIs(content::kChromeUIScheme) && url.host() == host) {
       SelectTab(i);
       return;
     }
   }
+  const GURL page(std::string(content::kChromeUIScheme) + "://" + host + "/");
   auto* contents = AddTab(NewContents(), active_index_ + 1, /*foreground=*/true);
   contents->GetController().LoadURLWithParams(
-      content::NavigationController::LoadURLParams(history_url));
+      content::NavigationController::LoadURLParams(page));
   web_view_->RequestFocus();
+}
+
+bookmarks::BookmarkModel* VelocityWindow::bookmark_model() {
+  return static_cast<VelocityBrowserContext*>(browser_context_.get())
+      ->bookmark_model();
+}
+
+void VelocityWindow::ToggleBookmarkForActiveTab() {
+  if (!active()) return;
+  ToggleBookmark(bookmark_model(), active()->GetLastCommittedURL(),
+                 active()->GetTitle());
+  UpdateStar();  // observer also fires; this covers the no-op case
+}
+
+void VelocityWindow::UpdateStar() {
+  if (!star_) return;
+  bookmarks::BookmarkModel* model = bookmark_model();
+  const GURL url = active() ? active()->GetLastCommittedURL() : GURL();
+  const bool can = model && model->loaded() && IsBookmarkableURL(url);
+  const bool on = can && model->IsBookmarked(url);
+  star_->SetEnabled(can);
+  star_->SetText(on ? u"★" : u"☆");
+  star_->SetTooltipText(on ? u"Remove bookmark (Ctrl+D)"
+                           : u"Bookmark this page (Ctrl+D)");
+}
+
+void VelocityWindow::BookmarkModelChanged() {
+  if (bookmark_bar_) bookmark_bar_->Rebuild();
+  UpdateStar();
+}
+
+void VelocityWindow::OpenURL(const GURL& url,
+                             WindowOpenDisposition disposition) {
+  if (!active() || !url.SchemeIsHTTPOrHTTPS()) return;
+  OpenURLFromTab(active(),
+                 content::OpenURLParams(url, content::Referrer(), disposition,
+                                        ui::PAGE_TRANSITION_AUTO_BOOKMARK,
+                                        /*is_renderer_initiated=*/false),
+                 {});
 }
 
 void VelocityWindow::FocusOmnibox() {
@@ -355,6 +424,7 @@ void VelocityWindow::UpdateToolbar() {
   }
   std::u16string title = wc->GetTitle();
   delegate_->SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
+  UpdateStar();
 }
 
 void VelocityWindow::UpdateTabStrip() {
@@ -405,7 +475,16 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                   w->SelectTab(*i);
                 break;
               case Command::kShowHistory:
-                w->ShowHistory();
+                w->ShowInternalPage(kHistoryHost);
+                break;
+              case Command::kShowBookmarks:
+                w->ShowInternalPage(kBookmarksHost);
+                break;
+              case Command::kToggleBookmark:
+                w->ToggleBookmarkForActiveTab();
+                break;
+              case Command::kToggleBookmarkBar:
+                w->bookmark_bar_->SetVisible(!w->bookmark_bar_->GetVisible());
                 break;
               case Command::kFocusOmnibox:
                 w->FocusOmnibox();

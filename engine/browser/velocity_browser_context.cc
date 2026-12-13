@@ -2,16 +2,20 @@
 
 #include "base/files/file_util.h"
 #include "base/version_info/channel.h"
+#include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/content/browser/history_database_helper.h"
 #include "components/history/core/browser/history_database_params.h"
 #include "components/history/core/browser/history_service.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/zoom_level_delegate.h"
+#include "velocity/browser/velocity_bookmark_client.h"
 
 namespace velocity {
 
-VelocityBrowserContext::VelocityBrowserContext(const base::FilePath& path,
-                                               bool off_the_record)
+VelocityBrowserContext::VelocityBrowserContext(
+    const base::FilePath& path,
+    bool off_the_record,
+    os_crypt_async::OSCryptAsync* os_crypt)
     : path_(path), off_the_record_(off_the_record) {
   if (!off_the_record_) {
     // Runs during PreMainMessageLoopRun, before the UI thread forbids
@@ -22,10 +26,14 @@ VelocityBrowserContext::VelocityBrowserContext(const base::FilePath& path,
     history_ = std::make_unique<history::HistoryService>();
     history_->Init(history::HistoryDatabaseParamsForPath(
         path_, version_info::Channel::UNKNOWN));
+    bookmarks_ = std::make_unique<bookmarks::BookmarkModel>(
+        std::make_unique<VelocityBookmarkClient>(os_crypt));
+    bookmarks_->Load(path_);  // reads/decrypts on a background sequence
   }
 }
 
 VelocityBrowserContext::~VelocityBrowserContext() {
+  bookmarks_.reset();  // flushes pending writes
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();
   ShutdownStoragePartitions();

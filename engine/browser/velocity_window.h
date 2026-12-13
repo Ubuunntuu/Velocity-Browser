@@ -7,6 +7,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "components/bookmarks/browser/base_bookmark_model_observer.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
@@ -14,6 +15,7 @@
 #include "url/gurl.h"
 #include "velocity/browser/tab_strip_view.h"
 
+namespace bookmarks { class BookmarkModel; }
 namespace content { class BrowserContext; class WebContents; }
 namespace views {
 class LabelButton;
@@ -25,6 +27,8 @@ class WidgetDelegate;
 
 namespace velocity {
 
+class BookmarkBarView;
+
 // Browser window: tab strip, toolbar (back/forward/reload/omnibox) and one
 // WebView showing the active tab. Owns every tab's WebContents.
 // Owns its views::Widget (CLIENT_OWNS_WIDGET) and WidgetDelegate; deletes
@@ -32,7 +36,8 @@ namespace velocity {
 class VelocityWindow : public content::WebContentsDelegate,
                        public views::TextfieldController,
                        public ui::AcceleratorTarget,
-                       public TabStripDelegate {
+                       public TabStripDelegate,
+                       public bookmarks::BaseBookmarkModelObserver {
  public:
   static VelocityWindow* Create(content::BrowserContext* ctx, const GURL& url);
   static void CloseAll();
@@ -79,6 +84,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   bool AcceleratorPressed(const ui::Accelerator& accelerator) override;
   bool CanHandleAccelerators() const override;
 
+  // bookmarks::BaseBookmarkModelObserver
+  void BookmarkModelChanged() override;
+
  private:
   explicit VelocityWindow(content::BrowserContext* ctx);
 
@@ -94,7 +102,12 @@ class VelocityWindow : public content::WebContentsDelegate,
   void UpdateToolbar();
   void UpdateTabStrip();
   void FocusOmnibox();
-  void ShowHistory();  // Ctrl+H
+  // Opens chrome://<host>/ or switches to a tab already showing it.
+  void ShowInternalPage(const char* host);
+  void ToggleBookmarkForActiveTab();  // star / Ctrl+D
+  void UpdateStar();
+  bookmarks::BookmarkModel* bookmark_model();
+  void OpenURL(const GURL& url, WindowOpenDisposition disposition);
   void RegisterAccelerators();
   void OnWindowClosing();
 
@@ -106,6 +119,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::vector<ui::Accelerator> accelerators_;
   views::UnhandledKeyboardEventHandler unhandled_keyboard_;
   raw_ptr<TabStripView> tab_strip_ = nullptr;
+  raw_ptr<BookmarkBarView> bookmark_bar_ = nullptr;
+  raw_ptr<views::LabelButton> star_ = nullptr;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::Textfield> omnibox_ = nullptr;
   raw_ptr<views::LabelButton> back_ = nullptr;

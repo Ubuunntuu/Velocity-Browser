@@ -36,7 +36,11 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ History: //components/history HistoryService (SQLite, off-UI-thread), per-tab recorder, chrome://history (search, delete, clear all, paging), Ctrl+H — user-confirmed 2026-12-13
   - http(s) only, embedded credentials stripped, strict CSP + Trusted Types on the page, 19/19 tests pass
 - ⬜ History: visited-link coloring, omnibox suggestions, favicons
-- ⬜ Bookmarks · downloads · profiles · settings · workspaces · split screen · session recovery
+- ✅ Bookmarks: //components/bookmarks BookmarkModel, star + Ctrl+D, bookmarks bar (Ctrl+Shift+B), chrome://bookmarks (search, rename, delete; Ctrl+Shift+O) — user-confirmed 2026-12-13
+  - http(s) only (no javascript: bookmarklets); OSCryptAsync key from the desktop keyring (Secret Service) encrypts EncryptedBookmarks2 (v11 verified); 24/24 tests pass
+  - ⬜ Chromium default still also writes a plaintext `Bookmarks` copy; encrypted-only is a Phase 5 decision (keyring loss = unreadable bookmarks)
+  - ⬜ Folders on the bar, drag-reorder, undo delete
+- ⬜ Downloads · profiles · settings · workspaces · split screen · session recovery
 
 ## Phase 3–8
 ⬜ Not started — see spec §11.

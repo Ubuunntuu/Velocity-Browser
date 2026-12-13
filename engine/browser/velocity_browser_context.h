@@ -5,7 +5,9 @@
 #include "base/files/file_path.h"
 #include "content/public/browser/browser_context.h"
 
+namespace bookmarks { class BookmarkModel; }
 namespace history { class HistoryService; }
+namespace os_crypt_async { class OSCryptAsync; }
 
 namespace velocity {
 
@@ -13,7 +15,11 @@ namespace velocity {
 // in-memory only and isolated from the regular profile.
 class VelocityBrowserContext : public content::BrowserContext {
  public:
-  VelocityBrowserContext(const base::FilePath& path, bool off_the_record);
+  // `os_crypt` (browser-wide, must outlive this) supplies the key that
+  // encrypts on-disk profile data such as bookmarks.
+  VelocityBrowserContext(const base::FilePath& path,
+                         bool off_the_record,
+                         os_crypt_async::OSCryptAsync* os_crypt);
   ~VelocityBrowserContext() override;
 
   base::FilePath GetPath() const override;
@@ -44,11 +50,15 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Browsing history (SQLite "History" file in the profile dir). Null for
   // off-the-record profiles: private browsing never writes history.
   history::HistoryService* history_service() { return history_.get(); }
+  // Bookmarks ("Bookmarks" file in the profile dir, loaded off the UI
+  // thread). Null for off-the-record profiles.
+  bookmarks::BookmarkModel* bookmark_model() { return bookmarks_.get(); }
 
  private:
   base::FilePath path_;
   bool off_the_record_;
   std::unique_ptr<history::HistoryService> history_;
+  std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
 };
 
 }  // namespace velocity
