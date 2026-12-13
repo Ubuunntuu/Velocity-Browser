@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VELOCITY Fetch Monitor
+Comment=Chromium source download progress
+Exec="@BIN@"
+Icon=folder-download
+Categories=Development;
+Terminal=false

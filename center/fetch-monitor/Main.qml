@@ -90,12 +90,12 @@ ApplicationWindow {
         Canvas {
             id: spark
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 40
-            property var data: monitor.history
-            onDataChanged: requestPaint()
+            property var samples: monitor.history
+            onSamplesChanged: requestPaint()
             onWidthChanged: requestPaint()
             onPaint: {
                 var ctx = getContext("2d"); ctx.reset()
-                var d = data; if (!d || d.length < 2) return
+                var d = samples; if (!d || d.length < 2) return
                 var max = Math.max.apply(null, d) || 1
                 ctx.beginPath()
                 for (var i = 0; i < d.length; ++i) {
