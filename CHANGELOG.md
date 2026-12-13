@@ -43,3 +43,8 @@
 - Own outline/filled star icon (same size in both states).
 - Benchmark memory metric is now private dirty memory (USS/PSS move when
   other programs map the same libraries).
+- Session recovery: open tabs and their back/forward history are saved
+  continuously and restored after a restart or crash; restored background
+  tabs load on first click; Ctrl+Shift+T reopens closed tabs. A URL on the
+  command line now opens as an extra tab; without one VELOCITY restores the
+  session or opens a new tab.

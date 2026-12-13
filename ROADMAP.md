@@ -43,7 +43,10 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Downloads: ~/Downloads with sanitized unique names (never overwrite), background file work, Keep/Discard for executable types (.sh/.desktop/.AppImage/...), never auto-open; downloads bubble from the toolbar + chrome://downloads (Ctrl+J) — user-confirmed 2026-12-13
   - Verified end-to-end in a hidden session (zip saved byte-identical; .sh held as .crdownload until Keep); 25/25 tests pass
   - ⬜ Download list not persisted across restarts · no multiple-automatic-download limiter · blank tab left open after a download-only navigation · undecided dangerous .crdownload left on quit
-- ⬜ Profiles · settings · workspaces · split screen · session recovery
+- ✅ Session recovery: tabs + back/forward history (components/sessions) saved continuously (≤1 write/s, atomic, background) to `<profile>/Session` (0600); restored after restart or crash; only the active tab loads, others on first show; Ctrl+Shift+T reopens closed tabs (25 per window) — user-confirmed 2026-12-13
+  - Verified with kill -9 in a hidden session (history restored, background tab not fetched); parser rejects truncated/garbage files; 29/29 tests pass
+  - ⬜ Window size/position not saved · closed-tab list not persisted across restarts
+- ⬜ Profiles · settings · workspaces · split screen
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click

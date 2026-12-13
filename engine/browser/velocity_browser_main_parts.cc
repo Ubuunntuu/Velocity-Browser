@@ -12,6 +12,7 @@
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
+#include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_views_delegate.h"
 #include "velocity/browser/velocity_window.h"
@@ -67,10 +68,23 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       profile_dir.Append("Default"), /*off_the_record=*/false,
       os_crypt_.get());
 
+  // A URL on the command line opens as an extra tab; without one, VELOCITY
+  // just restores the previous session (or opens a new tab).
   const auto& args = base::CommandLine::ForCurrentProcess()->GetArgs();
-  GURL start(args.empty() ? "https://www.example.org" : args[0]);
-  if (!start.is_valid()) start = GURL("https://www.example.org");
-  VelocityWindow::Create(browser_context_.get(), start);
+  GURL start = args.empty() ? GURL() : GURL(args[0]);
+  if (!start.is_valid()) start = GURL();
+
+  std::optional<SessionState> session;
+  if (SessionStore* store = browser_context_->session_store())
+    session = store->Load();
+  if (session && !session->windows.empty()) {
+    for (size_t i = 0; i < session->windows.size(); ++i) {
+      VelocityWindow::Create(browser_context_.get(), i == 0 ? start : GURL(),
+                             &session->windows[i]);
+    }
+  } else {
+    VelocityWindow::Create(browser_context_.get(), start);
+  }
   return 0;
 }
 
@@ -80,6 +94,10 @@ void VelocityBrowserMainParts::WillRunMainMessageLoop(
 }
 
 void VelocityBrowserMainParts::PostMainMessageLoopRun() {
+  // Shutdown without closing the window first (logout, SIGTERM): save the
+  // session while the windows still exist.
+  if (SessionStore* store = browser_context_->session_store())
+    store->FlushAndFreeze();
   VelocityWindow::CloseAll();
   browser_context_.reset();
   views_delegate_.reset();

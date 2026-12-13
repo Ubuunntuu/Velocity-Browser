@@ -1,6 +1,7 @@
 #include "velocity/browser/velocity_browser_context.h"
 
 #include "base/files/file_util.h"
+#include "base/functional/bind.h"
 #include "base/version_info/channel.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/content/browser/history_database_helper.h"
@@ -10,7 +11,9 @@
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "velocity/browser/velocity_bookmark_client.h"
+#include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_download_manager_delegate.h"
+#include "velocity/browser/velocity_window.h"
 
 namespace velocity {
 
@@ -31,6 +34,9 @@ VelocityBrowserContext::VelocityBrowserContext(
     bookmarks_ = std::make_unique<bookmarks::BookmarkModel>(
         std::make_unique<VelocityBookmarkClient>(os_crypt));
     bookmarks_->Load(path_);  // reads/decrypts on a background sequence
+    session_store_ = std::make_unique<SessionStore>(
+        path_, base::BindRepeating(&VelocityWindow::CaptureSession,
+                                   base::Unretained(this)));
   }
 }
 
@@ -43,6 +49,7 @@ VelocityBrowserContext::~VelocityBrowserContext() {
     GetDownloadManager()->SetDelegate(nullptr);
     download_delegate_.reset();
   }
+  session_store_.reset();  // windows already saved it via FlushAndFreeze()
   bookmarks_.reset();  // flushes pending writes
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();

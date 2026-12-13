@@ -1,0 +1,94 @@
+#ifndef VELOCITY_BROWSER_SESSION_STORE_H_
+#define VELOCITY_BROWSER_SESSION_STORE_H_
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "base/files/file_path.h"
+#include "base/files/important_file_writer.h"
+#include "base/functional/callback.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+
+namespace content {
+class BrowserContext;
+class WebContents;
+}  // namespace content
+
+namespace velocity {
+
+// --- Session data (plain values; serializable and unit-testable) ---
+
+struct TabState {
+  std::vector<sessions::SerializedNavigationEntry> navigations;
+  int current = 0;  // index into `navigations`
+};
+
+struct WindowState {
+  std::vector<TabState> tabs;
+  int active = 0;
+};
+
+struct SessionState {
+  std::vector<WindowState> windows;
+};
+
+// Limits applied when saving (privacy + file size) and enforced when loading
+// (a damaged or hand-edited file can't make us allocate without bound).
+inline constexpr int kMaxNavigationsPerTab = 50;
+inline constexpr size_t kMaxTabsPerWindow = 500;
+inline constexpr size_t kMaxWindows = 32;
+
+// Binary format: magic, version, then windows/tabs/navigations (base::Pickle).
+std::string SerializeSession(const SessionState& state);
+// Returns nullopt for anything malformed; indices are clamped into range.
+std::optional<SessionState> ParseSession(std::string_view data);
+
+// Snapshot one tab's back/forward history (at most kMaxNavigationsPerTab
+// entries around the current one). A tab that never navigated gives an
+// empty TabState (restored as a new tab).
+TabState CaptureTab(content::WebContents* contents);
+
+// Rebuilds history into a fresh WebContents. Nothing loads yet: the page is
+// fetched only when the tab is first shown (NavigationController::
+// LoadIfNecessary), which keeps startup fast with many restored tabs.
+void RestoreTab(content::WebContents* contents, const TabState& state);
+
+// --- Persistence ---
+
+// Keeps "<profile>/Session" up to date. Changes are batched (at most one
+// write per second), serialized on the UI thread and written atomically
+// (temp file + rename) on a background thread, so a crash at any moment
+// leaves either the previous or the new file, never a torn one.
+class SessionStore : public base::ImportantFileWriter::DataSerializer {
+ public:
+  // `capture` returns the current state of all windows when a write is due.
+  SessionStore(const base::FilePath& profile_dir,
+               base::RepeatingCallback<SessionState()> capture);
+  ~SessionStore() override;
+
+  // Reads the last saved session (blocking; call during startup only).
+  std::optional<SessionState> Load();
+
+  // Something changed (navigation, tab opened/closed/switched).
+  void MarkDirty();
+
+  // The last window is closing or the browser is shutting down: write the
+  // current state now and ignore later changes, so tearing down the tabs
+  // doesn't overwrite the session with an empty one.
+  void FlushAndFreeze();
+
+  // base::ImportantFileWriter::DataSerializer
+  std::optional<std::string> SerializeData() override;
+
+ private:
+  base::FilePath path_;
+  base::RepeatingCallback<SessionState()> capture_;
+  base::ImportantFileWriter writer_;
+  bool frozen_ = false;
+};
+
+}  // namespace velocity
+
+#endif  // VELOCITY_BROWSER_SESSION_STORE_H_

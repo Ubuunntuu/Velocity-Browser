@@ -53,7 +53,7 @@ namespace {
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
-  kShowDownloads,
+  kShowDownloads, kReopenClosedTab,
   kReload, kBack, kForward,
 };
 
@@ -92,6 +92,7 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_D, kCtrl, Command::kToggleBookmark},
     {ui::VKEY_B, kCtrlShift, Command::kToggleBookmarkBar},
     {ui::VKEY_J, kCtrl, Command::kShowDownloads},
+    {ui::VKEY_T, kCtrlShift, Command::kReopenClosedTab},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -142,7 +143,8 @@ void VelocityWindow::SetQuitClosure(base::OnceClosure quit) {
 
 // static
 VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
-                                       const GURL& url) {
+                                       const GURL& url,
+                                       const WindowState* restore) {
   auto* self = new VelocityWindow(ctx);  // deletes itself
 
   self->widget_ = std::make_unique<views::Widget>();
@@ -156,21 +158,68 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   self->widget_->Init(std::move(params));
   self->RegisterAccelerators();
 
-  auto* contents = self->AddTab(self->NewContents(), 0, /*foreground=*/true);
+  if (restore) {
+    self->restoring_ = true;
+    for (const TabState& tab : restore->tabs) {
+      auto contents = self->NewContents();
+      RestoreTab(contents.get(), tab);
+      self->AddTab(std::move(contents), self->tabs_.size(),
+                   /*foreground=*/false);
+    }
+    self->restoring_ = false;
+  }
+  if (url.is_valid() || self->tabs_.empty()) {
+    auto* contents =
+        self->AddTab(self->NewContents(), self->tabs_.size(), /*foreground=*/true);
+    if (url.is_valid()) {
+      contents->GetController().LoadURLWithParams(
+          content::NavigationController::LoadURLParams(url));
+    }
+  } else {
+    self->SelectTab(static_cast<size_t>(
+        std::clamp(restore->active, 0, static_cast<int>(self->tabs_.size()) - 1)));
+  }
+
   static bool first_window = true;
   if (first_window) {
     first_window = false;
-    RecordFirstPaint(contents);
+    RecordFirstPaint(self->active());
   }
   self->widget_->Show();
-  if (url.is_valid()) {
-    contents->GetController().LoadURLWithParams(
-        content::NavigationController::LoadURLParams(url));
-    self->web_view_->RequestFocus();
-  } else {
+  const GURL& shown = self->active()->GetVisibleURL();
+  if (shown.is_empty() || shown.IsAboutBlank()) {
     self->FocusOmnibox();
+  } else {
+    self->web_view_->RequestFocus();
   }
   return self;
+}
+
+// static
+SessionState VelocityWindow::CaptureSession(content::BrowserContext* ctx) {
+  SessionState state;
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ != ctx || window->tabs_.empty()) continue;
+    WindowState w;
+    for (const auto& tab : window->tabs_) w.tabs.push_back(CaptureTab(tab.get()));
+    w.active = static_cast<int>(window->active_index_);
+    state.windows.push_back(std::move(w));
+  }
+  return state;
+}
+
+SessionStore* VelocityWindow::session_store() {
+  return static_cast<VelocityBrowserContext*>(browser_context_.get())
+      ->session_store();
+}
+
+void VelocityWindow::ReopenClosedTab() {
+  if (closed_tabs_.empty()) return;
+  ClosedTab closed = std::move(closed_tabs_.back());
+  closed_tabs_.pop_back();
+  auto contents = NewContents();
+  RestoreTab(contents.get(), closed.state);
+  AddTab(std::move(contents), closed.index, /*foreground=*/true);
 }
 
 // static
@@ -333,18 +382,21 @@ content::WebContents* VelocityWindow::AddTab(
   HistoryTabHelper::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
-  if (foreground || tabs_.size() == 1) {
+  if ((foreground || tabs_.size() == 1) && !restoring_) {
     SelectTab(index);
   } else {
-    if (index <= active_index_) ++active_index_;
+    if (tabs_.size() > 1 && index <= active_index_) ++active_index_;
     UpdateTabStrip();
   }
+  if (auto* store = session_store()) store->MarkDirty();
   return raw;
 }
 
 void VelocityWindow::SelectTab(size_t index) {
   if (index >= tabs_.size()) return;
   active_index_ = index;
+  // Restored tabs load on first show (no-op for tabs that already loaded).
+  tabs_[index]->GetController().LoadIfNecessary();
   web_view_->SetWebContents(tabs_[index].get());
   omnibox_edited_ = false;  // unsent edits belong to the tab we left
   UpdateToolbar();
@@ -355,6 +407,7 @@ void VelocityWindow::SelectTab(size_t index) {
   } else {
     web_view_->RequestFocus();
   }
+  if (auto* store = session_store()) store->MarkDirty();
 }
 
 void VelocityWindow::CloseTab(size_t index) {
@@ -363,6 +416,15 @@ void VelocityWindow::CloseTab(size_t index) {
     widget_->Hide();  // gone from screen now; teardown continues unseen
     widget_->Close();
     return;
+  }
+  // Remember it for Ctrl+Shift+T (pages only; an untouched new tab isn't
+  // worth reopening).
+  TabState closed = CaptureTab(tabs_[index].get());
+  if (!closed.navigations.empty()) {
+    closed_tabs_.push_back({std::move(closed), index});
+    constexpr size_t kMaxClosedTabs = 25;
+    if (closed_tabs_.size() > kMaxClosedTabs)
+      closed_tabs_.erase(closed_tabs_.begin());
   }
   const bool was_active = index == active_index_;
   const size_t next = ActiveIndexAfterClose(index, active_index_, tabs_.size());
@@ -375,6 +437,7 @@ void VelocityWindow::CloseTab(size_t index) {
   } else {
     UpdateTabStrip();
   }
+  if (auto* store = session_store()) store->MarkDirty();
   // `doomed` is destroyed here, after the view no longer references it.
 }
 
@@ -612,6 +675,9 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
               case Command::kShowBookmarks:
                 w->ShowInternalPage(kBookmarksHost);
                 break;
+              case Command::kReopenClosedTab:
+                w->ReopenClosedTab();
+                break;
               case Command::kShowDownloads:
                 w->ShowInternalPage(kDownloadsHost);
                 break;
@@ -725,6 +791,9 @@ void VelocityWindow::ActivateContents(content::WebContents* contents) {
 
 void VelocityWindow::NavigationStateChanged(content::WebContents* source,
                                             content::InvalidateTypes changed) {
+  if (changed & (content::INVALIDATE_TYPE_URL | content::INVALIDATE_TYPE_TITLE)) {
+    if (auto* store = session_store()) store->MarkDirty();
+  }
   if (source == active()) UpdateToolbar();
   UpdateTabStrip();
 }
@@ -786,6 +855,11 @@ void VelocityWindow::OnWindowClosing() {
   // Take the window off screen immediately (title-bar ×, Alt+F4, last tab);
   // tearing down tabs and shutting down then happens out of sight.
   if (widget_) widget_->Hide();
+  // Last window: save the session as it is now (its tabs are about to be
+  // torn down, which must not be recorded as "no tabs").
+  if (Windows().size() == 1) {
+    if (auto* store = session_store()) store->FlushAndFreeze();
+  }
   // Native window is going away; delete ourselves once the stack unwinds.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(

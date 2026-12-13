@@ -18,6 +18,7 @@
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/views/view_tracker.h"
 #include "url/gurl.h"
+#include "velocity/browser/session_store.h"
 #include "velocity/browser/tab_strip_view.h"
 
 namespace bookmarks { class BookmarkModel; }
@@ -46,7 +47,15 @@ class VelocityWindow : public content::WebContentsDelegate,
                        public content::DownloadManager::Observer,
                        public download::DownloadItem::Observer {
  public:
-  static VelocityWindow* Create(content::BrowserContext* ctx, const GURL& url);
+  // Opens a window. With `restore`, its saved tabs come back first (only the
+  // active one loads now; the rest load when first shown). A valid `url`
+  // opens as an extra, active tab. With neither, the window starts on a new
+  // tab with the address bar focused.
+  static VelocityWindow* Create(content::BrowserContext* ctx,
+                                const GURL& url,
+                                const WindowState* restore = nullptr);
+  // Current tabs of every window of `ctx`, for the session file.
+  static SessionState CaptureSession(content::BrowserContext* ctx);
   static void CloseAll();
   static void SetQuitClosure(base::OnceClosure quit);
 
@@ -124,6 +133,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   void FocusOmnibox();
   // Opens chrome://<host>/ or switches to a tab already showing it.
   void ShowInternalPage(const char* host);
+  void ReopenClosedTab();  // Ctrl+Shift+T
+  SessionStore* session_store();
   void ToggleBookmarkForActiveTab();  // star / Ctrl+D
   void UpdateStar();
   void UpdateDownloadsButton();
@@ -137,6 +148,13 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
   std::vector<std::unique_ptr<content::WebContents>> tabs_;
+  // Recently closed tabs of this window, newest last (Ctrl+Shift+T).
+  struct ClosedTab {
+    TabState state;
+    size_t index;
+  };
+  std::vector<ClosedTab> closed_tabs_;
+  bool restoring_ = false;  // adding restored tabs: don't load them yet
   size_t active_index_ = 0;
   bool omnibox_edited_ = false;  // user typed since the last navigation
   std::vector<ui::Accelerator> accelerators_;

@@ -11,6 +11,7 @@ namespace os_crypt_async { class OSCryptAsync; }
 
 namespace velocity {
 
+class SessionStore;
 class VelocityDownloadManagerDelegate;
 
 // One profile. off_the_record=true gives a private profile whose storage is
@@ -55,6 +56,9 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Bookmarks ("Bookmarks" file in the profile dir, loaded off the UI
   // thread). Null for off-the-record profiles.
   bookmarks::BookmarkModel* bookmark_model() { return bookmarks_.get(); }
+  // Open windows/tabs, saved continuously for restore after restart or
+  // crash. Null for off-the-record profiles.
+  SessionStore* session_store() { return session_store_.get(); }
 
  private:
   base::FilePath path_;
@@ -62,6 +66,7 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<history::HistoryService> history_;
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
   std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;
+  std::unique_ptr<SessionStore> session_store_;
 };
 
 }  // namespace velocity
