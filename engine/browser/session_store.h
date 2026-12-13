@@ -70,6 +70,9 @@ class SessionStore : public base::ImportantFileWriter::DataSerializer {
 
   // Reads the last saved session (blocking; call during startup only).
   std::optional<SessionState> Load();
+  // Same, read on a background thread (for profiles opened later).
+  void LoadAsync(
+      base::OnceCallback<void(std::optional<SessionState>)> done);
 
   // Something changed (navigation, tab opened/closed/switched).
   void MarkDirty();

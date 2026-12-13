@@ -15,8 +15,12 @@ source_set("velocity_lib") {
     "browser/history_tab_helper.h",
     "browser/profile_manager.cc",
     "browser/profile_manager.h",
+    "browser/profiles_bubble.cc",
+    "browser/profiles_bubble.h",
     "browser/session_store.cc",
     "browser/session_store.h",
+    "browser/shutdown_signals.cc",
+    "browser/shutdown_signals.h",
     "browser/startup_metrics.cc",
     "browser/startup_metrics.h",
     "browser/tab_logic.cc",
@@ -50,6 +54,9 @@ source_set("velocity_lib") {
     "browser/webui/downloads_ui.cc",
     "browser/webui/downloads_ui.h",
     "browser/webui/history_resources.h",
+    "browser/webui/profiles_resources.h",
+    "browser/webui/profiles_ui.cc",
+    "browser/webui/profiles_ui.h",
     "browser/webui/settings_resources.h",
     "browser/webui/settings_ui.cc",
     "browser/webui/settings_ui.h",
@@ -64,6 +71,7 @@ source_set("velocity_lib") {
   ]
   deps = [
     "//base",
+    "//base:i18n",
     "//components/bookmarks/browser",
     "//components/bookmarks/common",
     "//components/download/public/common:public",
@@ -114,6 +122,7 @@ test("velocity_unittests") {
   data_deps = [ ":pak" ]  # components need their localized strings
   sources = [
     "browser/omnibox_unittest.cc",
+    "browser/profile_manager_unittest.cc",
     "browser/bookmark_toggle_unittest.cc",
     "browser/download_safety_unittest.cc",
     "browser/history_tab_helper_unittest.cc",

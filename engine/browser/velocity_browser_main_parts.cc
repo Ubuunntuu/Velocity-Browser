@@ -3,6 +3,7 @@
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/path_service.h"
+#include "base/task/single_thread_task_runner.h"
 #include "components/os_crypt/async/browser/freedesktop_secret_key_provider.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/browser/posix_key_provider.h"
@@ -15,12 +16,14 @@
 #include "components/prefs/pref_service.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/shutdown_signals.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_views_delegate.h"
 #include "velocity/browser/velocity_window.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
+#include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
 
@@ -48,6 +51,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<DownloadsUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<SettingsUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<ProfilesUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   // Encryption key for profile data: the desktop keyring via the freedesktop
@@ -70,47 +75,54 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           "user-data-dir");
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
-  profiles_ = std::make_unique<ProfileManager>(profile_dir.Append("Default"),
-                                               os_crypt_.get());
-  VelocityBrowserContext* regular = profiles_->regular();
+  profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
   // just restores the previous session (or opens a new tab).
-  const auto& args = base::CommandLine::ForCurrentProcess()->GetArgs();
+  const base::CommandLine& cl = *base::CommandLine::ForCurrentProcess();
+  const auto& args = cl.GetArgs();
   GURL start = args.empty() ? GURL() : GURL(args[0]);
   if (!start.is_valid()) start = GURL();
 
+  // --profile-directory="Profile 2": open just that (existing) profile.
+  std::string only = cl.GetSwitchValueASCII("profile-directory");
+  if (!only.empty() && !profiles_->Find(only)) only.clear();
+
   // --private: start with just a private window (nothing restored).
-  if (base::CommandLine::ForCurrentProcess()->HasSwitch("private")) {
-    VelocityWindow::Create(profiles_->GetOrCreatePrivate(), start);
+  if (cl.HasSwitch("private")) {
+    VelocityBrowserContext* parent = profiles_->GetOrLoad(
+        only.empty() ? profiles_->last_used_dir() : only);
+    VelocityWindow::Create(profiles_->GetOrCreatePrivate(parent), start);
     return 0;
   }
-
-  std::optional<SessionState> session;
-  SessionStore* store = regular->session_store();
-  if (store && regular->prefs()->GetString(prefs::kStartup) == "restore")
-    session = store->Load();
-  if (session && !session->windows.empty()) {
-    for (size_t i = 0; i < session->windows.size(); ++i) {
-      VelocityWindow::Create(regular, i == 0 ? start : GURL(),
-                             &session->windows[i]);
-    }
-  } else {
-    VelocityWindow::Create(regular, start);
-  }
+  profiles_->OpenStartupProfiles(start, only);
   return 0;
 }
 
 void VelocityBrowserMainParts::WillRunMainMessageLoop(
     std::unique_ptr<base::RunLoop>& run_loop) {
   VelocityWindow::SetQuitClosure(run_loop->QuitClosure());
+  // Logout / system shutdown / kill: leave the main loop normally so
+  // PostMainMessageLoopRun saves everything (instead of dying mid-write).
+  InstallShutdownSignalHandlers(
+      base::BindOnce([] {
+        // Save everything while all windows still exist, then close them
+        // the normal way (as if the user clicked ×). The last window to go
+        // quits the main loop, so native window cleanup still runs.
+        if (ProfileManager* profiles = ProfileManager::Get()) {
+          profiles->FlushAllSessions();
+          profiles->set_shutting_down();
+        }
+        VelocityWindow::CloseAllWindows();
+      }),
+      base::SingleThreadTaskRunner::GetCurrentDefault());
 }
 
 void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   // Shutdown without closing the window first (logout, SIGTERM): save the
   // session while the windows still exist.
-  if (SessionStore* store = profiles_->regular()->session_store())
-    store->FlushAndFreeze();
+  profiles_->FlushAllSessions();
+  profiles_->set_shutting_down();  // closing windows now isn't "user closed"
   VelocityWindow::CloseAll();
   profiles_.reset();  // private profile first, then the regular one
   views_delegate_.reset();

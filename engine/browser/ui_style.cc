@@ -1,6 +1,10 @@
 #include "velocity/browser/ui_style.h"
 
+#include "base/i18n/case_conversion.h"
 #include "ui/base/models/image_model.h"
+#include "ui/gfx/font.h"
+#include "ui/views/controls/label.h"
+#include "ui/views/style/typography.h"
 #include "ui/gfx/vector_icon_types.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -132,6 +136,34 @@ std::unique_ptr<views::LabelButton> MakeTextButton(
       ->SetMode(views::InkDropHost::InkDropMode::OFF);
   button->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
   return button;
+}
+
+std::unique_ptr<views::LabelButton> MakeAvatarButton(
+    views::Button::PressedCallback callback,
+    int size) {
+  auto button = std::make_unique<views::LabelButton>(std::move(callback));
+  button->SetPreferredSize(gfx::Size(size, size));
+  button->SetMinSize(gfx::Size(size, size));
+  button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+  button->SetBorder(nullptr);
+  button->SetEnabledTextColors(SK_ColorWHITE);
+  button->SetTextColor(views::Button::STATE_HOVERED, SK_ColorWHITE);
+  button->SetTextColor(views::Button::STATE_PRESSED, SK_ColorWHITE);
+  button->SetLabelStyle(views::style::STYLE_EMPHASIZED);  // bold initial
+  views::InkDrop::Get(button.get())
+      ->SetMode(views::InkDropHost::InkDropMode::OFF);
+  button->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
+  return button;
+}
+
+void SetAvatar(views::LabelButton* avatar,
+               const std::u16string& name,
+               SkColor color) {
+  std::u16string initial = name.empty() ? u"?" : name.substr(0, 1);
+  avatar->SetText(base::i18n::ToUpper(initial));
+  const int size = avatar->GetPreferredSize().width();
+  avatar->SetBackground(
+      views::CreateRoundedRectBackground(color, size / 2.0f));
 }
 
 void SetButtonEnabled(views::Button* button, bool enabled) {

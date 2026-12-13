@@ -109,7 +109,10 @@ class SettingsHandler : public content::WebUIMessageHandler {
     AllowJavascript();
     std::string pref = "velocity." + args[1].GetString();
     std::optional<base::Value> value = prefs::ValidateSetting(pref, args[2]);
-    if (value) context()->prefs()->Set(pref, *value);
+    if (value) {
+      context()->prefs()->Set(pref, *value);
+      context()->prefs()->CommitPendingWrite();  // rare; written in background
+    }
     ResolveJavascriptCallback(args[0], base::Value(value.has_value()));
   }
 

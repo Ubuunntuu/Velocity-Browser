@@ -23,7 +23,7 @@ bool SwapScheme(GURL* url, std::string_view from, std::string_view to) {
 
 bool IsVelocityPage(std::string_view host) {
   return host == "history" || host == "bookmarks" || host == "downloads" ||
-         host == "settings";
+         host == "settings" || host == "profiles";
 }
 
 bool VelocityToInternalURL(GURL* url) {

@@ -59,6 +59,14 @@ std::unique_ptr<views::LabelButton> MakeTextButton(
     views::Button::PressedCallback callback,
     const std::u16string& text);
 
+// Round avatar: the profile's initial on its color.
+std::unique_ptr<views::LabelButton> MakeAvatarButton(
+    views::Button::PressedCallback callback,
+    int size = 26);
+void SetAvatar(views::LabelButton* avatar,
+               const std::u16string& name,
+               SkColor color);
+
 // Swaps the icon (e.g. outline star -> filled star).
 void SetButtonIcon(views::ImageButton* button,
                    const gfx::VectorIcon& icon,

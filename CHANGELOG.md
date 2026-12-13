@@ -57,3 +57,9 @@
   that is destroyed with the last private window; new normal windows
   (Ctrl+N). Session saving is per profile and resumes when a new normal
   window opens after the last one closed.
+- Named profiles: separate folders per profile, avatar button with a profile
+  menu, velocity://profiles to add/rename/open/delete, profiles open side by
+  side and the last-open ones reopen at startup.
+- Fixed: SIGTERM/SIGINT/SIGHUP (logout, system shutdown, kill) killed
+  VELOCITY instantly; it now closes its windows normally and saves first.
+  Profile list and settings changes are written immediately.

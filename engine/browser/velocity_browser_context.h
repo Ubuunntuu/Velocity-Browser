@@ -3,6 +3,7 @@
 
 #include <memory>
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "content/public/browser/browser_context.h"
 
@@ -22,9 +23,18 @@ class VelocityBrowserContext : public content::BrowserContext {
  public:
   // `os_crypt` (browser-wide, must outlive this) supplies the key that
   // encrypts on-disk profile data such as bookmarks.
+  // `load_async`: the profile directory already exists and settings are read
+  // in the background (opening a profile while the browser runs, when the UI
+  // thread must not block). Use RunWhenReady() before relying on settings.
   VelocityBrowserContext(const base::FilePath& path,
                          bool off_the_record,
-                         os_crypt_async::OSCryptAsync* os_crypt);
+                         os_crypt_async::OSCryptAsync* os_crypt,
+                         bool load_async = false);
+
+  // Runs `done` once settings are loaded (immediately if they already are).
+  void RunWhenReady(base::OnceClosure done);
+  // The profile this one belongs to: itself, or the parent of a private one.
+  VelocityBrowserContext* original() { return parent_ ? parent_.get() : this; }
   ~VelocityBrowserContext() override;
 
   // A private profile on top of `parent`: everything it stores (cookies,

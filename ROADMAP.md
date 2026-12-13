@@ -50,7 +50,9 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
 - ⬜ More settings (see list in the Phase 3–8 sections as features land)
 - ✅ Private windows (Ctrl+Shift+N, `--private`) and new windows (Ctrl+N): in-memory off-the-record profile destroyed with its last window; no history/session/cookies/cache/storage on disk (leak test: zero files contain a private page's cookie, storage, title or URL); shares bookmarks and settings; purple palette + "Private" label — user-confirmed 2026-12-13
-- ⬜ Named profiles (separate history, bookmarks, logins per profile) · workspaces · split screen
+- ✅ Named profiles: per-profile folders (history, bookmarks, settings, cookies, session), list in `Local State`, avatar button + profiles bubble, velocity://profiles (add/rename/open/delete), side-by-side windows, reopen last-open profiles; runtime loading is fully async — user-confirmed 2026-12-13
+  - Isolation test: a page in profile B saw none of profile A's cookie/localStorage, and no file in B's folder held A's data; 38/38 tests pass
+- ✅ Graceful shutdown on SIGTERM/SIGINT/SIGHUP (content has no handler: logout/kill killed VELOCITY instantly and could lose ~10 s of settings/history); windows close normally, then everything saves · workspaces · split screen
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click

@@ -37,6 +37,9 @@
 #include "velocity/browser/downloads_bubble.h"
 #include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/profile_manager.h"
+#include "velocity/browser/profiles_bubble.h"
+#include "velocity/browser/webui/profiles_ui.h"
+#include "ui/views/accessibility/view_accessibility.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
@@ -201,7 +204,54 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   } else {
     self->web_view_->RequestFocus();
   }
+  ProfileManager::Get()->OnWindowsChanged(
+      static_cast<VelocityBrowserContext*>(ctx), /*opened=*/true);
   return self;
+}
+
+// static
+bool VelocityWindow::ActivateWindowFor(content::BrowserContext* ctx) {
+  for (auto it = Windows().rbegin(); it != Windows().rend(); ++it) {
+    if ((*it)->browser_context_ == ctx) {
+      (*it)->widget_->Activate();
+      return true;
+    }
+  }
+  return false;
+}
+
+// static
+void VelocityWindow::CloseWindowsFor(content::BrowserContext* ctx) {
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ == ctx) window->widget_->Close();
+  }
+}
+
+// static
+bool VelocityWindow::OnlyWindowsOf(content::BrowserContext* ctx) {
+  for (VelocityWindow* window : Windows()) {
+    auto* c = static_cast<VelocityBrowserContext*>(
+        window->browser_context_.get());
+    if (c->original() != ctx) return false;
+  }
+  return true;
+}
+
+VelocityBrowserContext* VelocityWindow::original_profile() {
+  return static_cast<VelocityBrowserContext*>(browser_context_.get())
+      ->original();
+}
+
+void VelocityWindow::UpdateProfileUI() {
+  ProfileManager* pm = ProfileManager::Get();
+  const ProfileInfo* info = pm ? pm->InfoFor(browser_context_) : nullptr;
+  if (info && avatar_) {
+    std::u16string name = base::UTF8ToUTF16(info->name);
+    style::SetAvatar(avatar_, name, ProfileColor(info->color));
+    avatar_->SetTooltipText(name + u" (switch profile)");
+    avatar_->GetViewAccessibility().SetName(u"Profile: " + name);
+  }
+  UpdateToolbar();  // title shows the profile when there are several
 }
 
 // static
@@ -254,6 +304,16 @@ void VelocityWindow::ReopenClosedTab() {
   auto contents = NewContents();
   RestoreTab(contents.get(), closed.state);
   AddTab(std::move(contents), closed.index, /*foreground=*/true);
+}
+
+// static
+void VelocityWindow::CloseAllWindows() {
+  if (Windows().empty()) {
+    if (QuitClosure()) std::move(QuitClosure()).Run();
+    return;
+  }
+  auto copy = Windows();
+  for (VelocityWindow* w : copy) w->widget_->Close();
 }
 
 // static
@@ -345,6 +405,19 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak),
       vector_icons::kSettingsIcon, u"Settings"));
+  avatar_ = toolbar->AddChildView(style::MakeAvatarButton(base::BindRepeating(
+      [](base::WeakPtr<VelocityWindow> w) {
+        if (!w) return;
+        ShowProfilesBubble(
+            w->avatar_, w->browser_context_,
+            base::BindRepeating(
+                [](base::WeakPtr<VelocityWindow> w) {
+                  if (w) w->ShowInternalPage(kProfilesHost);
+                },
+                w));
+      },
+      weak)));
+  avatar_->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 4, 0, 2));
   toolbar_ = root->AddChildView(std::move(toolbar));
 
   bookmark_bar_ = root->AddChildView(std::make_unique<BookmarkBarView>(
@@ -378,6 +451,11 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           base::Unretained(this)));
   bookmark_bar_->SetUserVisible(prefs()->GetBoolean(prefs::kShowBookmarksBar));
   OnSearchEngineChanged();
+  if (ProfileManager* profiles = ProfileManager::Get()) {
+    profiles_subscription_ = profiles->AddObserver(base::BindRepeating(
+        &VelocityWindow::UpdateProfileUI, base::Unretained(this)));
+  }
+  UpdateProfileUI();
   download_manager_ = browser_context_->GetDownloadManager();
   download_manager_->AddObserver(this);
   {  // downloads that started before this window existed
@@ -404,7 +482,7 @@ VelocityWindow::~VelocityWindow() {
   observed_downloads_.clear();
   if (download_manager_) download_manager_->RemoveObserver(this);
   SessionStore* store = session_store();
-  const bool was_private = browser_context_->IsOffTheRecord();
+  auto* context = static_cast<VelocityBrowserContext*>(browser_context_.get());
   std::erase(Windows(), this);
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
@@ -415,6 +493,7 @@ VelocityWindow::~VelocityWindow() {
   bookmark_bar_ = nullptr;
   star_ = nullptr;
   downloads_button_ = nullptr;
+  avatar_ = nullptr;
   omnibox_ = nullptr;
   back_ = nullptr;
   forward_ = nullptr;
@@ -424,15 +503,10 @@ VelocityWindow::~VelocityWindow() {
   // Other windows remain: drop this one from the saved session (no-op once
   // the store is frozen at the profile's last window).
   if (store) store->MarkDirty();
-  if (was_private) {
-    // Last private window gone -> destroy the private profile and its
-    // in-memory cookies/cache/storage. Posted: never from inside teardown.
-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce([] {
-          if (ProfileManager* profiles = ProfileManager::Get())
-            profiles->DestroyPrivateIfUnused();
-        }));
-  }
+  // Tell the profile manager (remembers open profiles for next start, and
+  // destroys a private profile once its last window is gone).
+  if (ProfileManager* profiles = ProfileManager::Get())
+    profiles->OnWindowsChanged(context, /*opened=*/false);
   if (Windows().empty() && QuitClosure()) std::move(QuitClosure()).Run();
 }
 
@@ -701,9 +775,15 @@ void VelocityWindow::UpdateToolbar() {
     if (omnibox_->GetText() != text) omnibox_->SetText(text);
   }
   std::u16string title = wc->GetTitle();
-  const std::u16string app = browser_context_->IsOffTheRecord()
-                                 ? u"VELOCITY Private"
-                                 : u"VELOCITY";
+  std::u16string app = browser_context_->IsOffTheRecord()
+                           ? u"VELOCITY Private"
+                           : u"VELOCITY";
+  // With several profiles, say which one this window belongs to.
+  if (ProfileManager* pm = ProfileManager::Get();
+      pm && pm->profiles().size() > 1) {
+    if (const ProfileInfo* info = pm->InfoFor(browser_context_))
+      app += u" · " + base::UTF8ToUTF16(info->name);
+  }
   delegate_->SetTitle(title.empty() ? app : title + u" — " + app);
   UpdateStar();
 }
@@ -763,10 +843,12 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 w->ShowInternalPage(kBookmarksHost);
                 break;
               case Command::kNewWindow:  // always a normal window
-                Create(ProfileManager::Get()->regular(), GURL());
+                Create(w->original_profile(), GURL());  // same profile
                 break;
               case Command::kNewPrivateWindow:
-                Create(ProfileManager::Get()->GetOrCreatePrivate(), GURL());
+                Create(ProfileManager::Get()->GetOrCreatePrivate(
+                           w->original_profile()),
+                       GURL());
                 break;
               case Command::kReopenClosedTab:
                 w->ReopenClosedTab();

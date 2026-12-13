@@ -145,6 +145,23 @@ std::optional<SessionState> SessionStore::Load() {
   return ParseSession(data);
 }
 
+void SessionStore::LoadAsync(
+    base::OnceCallback<void(std::optional<SessionState>)> done) {
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+      base::BindOnce(
+          [](const base::FilePath& path) -> std::optional<SessionState> {
+            std::string data;
+            if (!base::ReadFileToStringWithMaxSize(path, &data,
+                                                   64 * 1024 * 1024)) {
+              return std::nullopt;
+            }
+            return ParseSession(data);
+          },
+          path_),
+      std::move(done));
+}
+
 void SessionStore::MarkDirty() {
   if (!frozen_) writer_.ScheduleWrite(this);
 }

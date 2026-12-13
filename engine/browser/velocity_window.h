@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -27,6 +28,7 @@ namespace bookmarks { class BookmarkModel; }
 namespace content { class BrowserContext; class WebContents; }
 namespace views {
 class ImageButton;
+class LabelButton;
 class Textfield;
 class WebView;
 class Widget;
@@ -36,6 +38,7 @@ class WidgetDelegate;
 namespace velocity {
 
 class BookmarkBarView;
+class VelocityBrowserContext;
 
 // Browser window: tab strip, toolbar (back/forward/reload/omnibox) and one
 // WebView showing the active tab. Owns every tab's WebContents.
@@ -57,9 +60,17 @@ class VelocityWindow : public content::WebContentsDelegate,
                                 const GURL& url,
                                 const WindowState* restore = nullptr);
   static bool HasWindowFor(content::BrowserContext* ctx);
+  // Brings the most recent window of `ctx` forward; false if it has none.
+  static bool ActivateWindowFor(content::BrowserContext* ctx);
+  static void CloseWindowsFor(content::BrowserContext* ctx);
+  // True if every open window belongs to `ctx` (or its private profile).
+  static bool OnlyWindowsOf(content::BrowserContext* ctx);
   // Current tabs of every window of `ctx`, for the session file.
   static SessionState CaptureSession(content::BrowserContext* ctx);
   static void CloseAll();
+  // Asks every window to close normally; quits once the last one is gone
+  // (or right away if there are none).
+  static void CloseAllWindows();
   static void SetQuitClosure(base::OnceClosure quit);
 
   ~VelocityWindow() override;
@@ -138,6 +149,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   void ShowInternalPage(const char* host);
   void ReopenClosedTab();  // Ctrl+Shift+T
   PrefService* prefs();
+  VelocityBrowserContext* original_profile();
+  void UpdateProfileUI();  // avatar + title after profile changes
   void OnSearchEngineChanged();
   void OnWebsiteAppearanceChanged();
   SessionStore* session_store();
@@ -171,6 +184,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   raw_ptr<BookmarkBarView> bookmark_bar_ = nullptr;
   raw_ptr<views::ImageButton> star_ = nullptr;
   raw_ptr<views::ImageButton> downloads_button_ = nullptr;
+  raw_ptr<views::LabelButton> avatar_ = nullptr;
+  base::CallbackListSubscription profiles_subscription_;
   raw_ptr<content::DownloadManager> download_manager_ = nullptr;
   std::set<raw_ptr<download::DownloadItem>> observed_downloads_;
   views::ViewTracker downloads_bubble_;  // set while the bubble is open

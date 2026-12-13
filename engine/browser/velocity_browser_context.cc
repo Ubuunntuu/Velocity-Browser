@@ -25,18 +25,20 @@ namespace velocity {
 VelocityBrowserContext::VelocityBrowserContext(
     const base::FilePath& path,
     bool off_the_record,
-    os_crypt_async::OSCryptAsync* os_crypt)
+    os_crypt_async::OSCryptAsync* os_crypt,
+    bool load_async)
     : path_(path), off_the_record_(off_the_record) {
   // Runs during PreMainMessageLoopRun, before the UI thread forbids blocking:
   // the profile directory must exist, and the small Preferences file is read
   // once here. Later writes are batched onto a background sequence.
-  if (!off_the_record_) base::CreateDirectory(path_);
+  if (!off_the_record_ && !load_async) base::CreateDirectory(path_);
   if (!off_the_record_) {
     auto registry = base::MakeRefCounted<PrefRegistrySimple>();
     prefs::RegisterProfilePrefs(registry.get());
     PrefServiceFactory factory;
     factory.set_user_prefs(
         base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
+    factory.set_async(load_async);
     prefs_ = factory.Create(registry);
   }
   if (!off_the_record_) {
@@ -52,6 +54,18 @@ VelocityBrowserContext::VelocityBrowserContext(
         path_, base::BindRepeating(&VelocityWindow::CaptureSession,
                                    base::Unretained(this)));
   }
+}
+
+void VelocityBrowserContext::RunWhenReady(base::OnceClosure done) {
+  PrefService* p = prefs();
+  if (!p ||
+      p->GetInitializationStatus() != PrefService::INITIALIZATION_STATUS_WAITING) {
+    std::move(done).Run();
+    return;
+  }
+  p->AddPrefInitObserver(base::BindOnce(
+      [](base::OnceClosure done, bool) { std::move(done).Run(); },
+      std::move(done)));
 }
 
 // static
