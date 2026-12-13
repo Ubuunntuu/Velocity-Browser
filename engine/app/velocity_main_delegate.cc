@@ -28,7 +28,7 @@ void VelocityMainDelegate::PreSandboxStartup() {
   base::FilePath dir;
   base::PathService::Get(base::DIR_ASSETS, &dir);
   ui::ResourceBundle::InitSharedInstanceWithPakPath(
-      dir.Append(FILE_PATH_LITERAL("content_shell.pak")));
+      dir.Append(FILE_PATH_LITERAL("velocity.pak")));
 }
 
 content::ContentClient* VelocityMainDelegate::CreateContentClient() {

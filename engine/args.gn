@@ -15,3 +15,4 @@ ozone_platform_wayland = true
 ozone_platform_x11 = true
 concurrent_links = 2
 # Never set: is_cfi=false overrides, use_sandbox=false, etc. Security defaults stay on.
+root_extra_deps = [ "//velocity:velocity", "//velocity:velocity_unittests" ]

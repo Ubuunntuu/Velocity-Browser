@@ -4,11 +4,11 @@
 #include "base/command_line.h"
 #include "base/path_service.h"
 #include "ui/display/screen.h"
-#include "ui/views/test/desktop_test_views_delegate.h"
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
 #include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/velocity_views_delegate.h"
 #include "velocity/browser/velocity_window.h"
 
 namespace velocity {
@@ -19,8 +19,7 @@ VelocityBrowserMainParts::~VelocityBrowserMainParts() = default;
 void VelocityBrowserMainParts::ToolkitInitialized() {
   wm_state_ = std::make_unique<wm::WMState>();
   screen_ = views::CreateDesktopScreen();
-  // TODO(phase7): replace with a real ViewsDelegate (theming, a11y hooks).
-  views_delegate_ = std::make_unique<views::DesktopTestViewsDelegate>();
+  views_delegate_ = std::make_unique<VelocityViewsDelegate>();
 }
 
 int VelocityBrowserMainParts::PreMainMessageLoopRun() {
