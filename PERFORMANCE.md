@@ -45,6 +45,17 @@ Wayland. Build: `out/Velocity` = component build, `is_debug=false`,
 Both rows measured back to back under identical conditions (a VELOCITY
 window open on the desktop). Run-to-run spread is about ±60 ms.
 
+Profiles check (machine under external load: a Java process at ~100% CPU,
+load average ~4.8, so absolute times are higher; both builds measured back to
+back):
+
+| Build | First paint (median) | Private dirty |
+|---|---|---|
+| Private windows (0256c51) | 2140 ms | 113 MB |
+| Named profiles + graceful shutdown (3c33f36) | 2151 ms | 110 MB |
+
+No measurable change; the higher absolute numbers come from the load.
+
 Earlier USS comparison (no other VELOCITY running, sampled 15 s after
 launch): 5b2c6c2 198 MB vs UI pass 197 MB, which also showed no change.
 
