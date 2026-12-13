@@ -2,8 +2,14 @@
 is_debug = false
 is_component_build = true
 symbol_level = 1
+# Faster first build: no debug info for Blink/V8 (our code keeps symbols).
+blink_symbol_level = 0
+v8_symbol_level = 0
 dcheck_always_on = true
 enable_nacl = false
+# Not needed until later phases; re-enable when PDF viewing/printing land.
+enable_pdf = false
+enable_printing = false
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 use_ozone = true
