@@ -5,7 +5,6 @@
 #include "base/version_info/channel.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/content/browser/history_database_helper.h"
-#include "components/prefs/in_memory_pref_store.h"
 #include "components/prefs/json_pref_store.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -32,16 +31,12 @@ VelocityBrowserContext::VelocityBrowserContext(
   // the profile directory must exist, and the small Preferences file is read
   // once here. Later writes are batched onto a background sequence.
   if (!off_the_record_) base::CreateDirectory(path_);
-  {
+  if (!off_the_record_) {
     auto registry = base::MakeRefCounted<PrefRegistrySimple>();
     prefs::RegisterProfilePrefs(registry.get());
     PrefServiceFactory factory;
-    if (off_the_record_) {
-      factory.set_user_prefs(base::MakeRefCounted<InMemoryPrefStore>());
-    } else {
-      factory.set_user_prefs(
-          base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
-    }
+    factory.set_user_prefs(
+        base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
     prefs_ = factory.Create(registry);
   }
   if (!off_the_record_) {
@@ -59,6 +54,17 @@ VelocityBrowserContext::VelocityBrowserContext(
   }
 }
 
+// static
+std::unique_ptr<VelocityBrowserContext> VelocityBrowserContext::CreatePrivate(
+    VelocityBrowserContext* parent) {
+  // Same path as the parent (content needs one), but off the record: content
+  // keeps every storage partition of this profile in memory.
+  auto context = std::make_unique<VelocityBrowserContext>(
+      parent->GetPath(), /*off_the_record=*/true, /*os_crypt=*/nullptr);
+  context->parent_ = parent;
+  return context;
+}
+
 VelocityBrowserContext::~VelocityBrowserContext() {
   // The DownloadManager belongs to the BrowserContext base class and shuts
   // down in its destructor, after our members (including the delegate) are
@@ -69,7 +75,7 @@ VelocityBrowserContext::~VelocityBrowserContext() {
     download_delegate_.reset();
   }
   session_store_.reset();  // windows already saved it via FlushAndFreeze()
-  prefs_->CommitPendingWrite();  // settings changed in the last few seconds
+  if (prefs_) prefs_->CommitPendingWrite();  // recent settings changes
   bookmarks_.reset();  // flushes pending writes
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();

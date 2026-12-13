@@ -49,7 +49,8 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Settings: //components/prefs per profile (`<profile>/Preferences`), velocity://settings (gear button): search engine, startup, website appearance (prefers-color-scheme), bookmarks bar, clear browsing data; writes only through a key/value whitelist — user-confirmed 2026-12-13
 - ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
 - ⬜ More settings (see list in the Phase 3–8 sections as features land)
-- ⬜ Profiles · workspaces · split screen
+- ✅ Private windows (Ctrl+Shift+N, `--private`) and new windows (Ctrl+N): in-memory off-the-record profile destroyed with its last window; no history/session/cookies/cache/storage on disk (leak test: zero files contain a private page's cookie, storage, title or URL); shares bookmarks and settings; purple palette + "Private" label — user-confirmed 2026-12-13
+- ⬜ Named profiles (separate history, bookmarks, logins per profile) · workspaces · split screen
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click

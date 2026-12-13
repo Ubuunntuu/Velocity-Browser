@@ -53,3 +53,7 @@
   with Chromium's prefs system; only whitelisted keys/values can be written.
 - Internal pages are now velocity://settings, velocity://history,
   velocity://bookmarks and velocity://downloads.
+- Private windows (Ctrl+Shift+N, --private) backed by an in-memory profile
+  that is destroyed with the last private window; new normal windows
+  (Ctrl+N). Session saving is per profile and resumes when a new normal
+  window opens after the last one closed.

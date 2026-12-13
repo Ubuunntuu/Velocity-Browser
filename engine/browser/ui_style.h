@@ -26,6 +26,21 @@ inline constexpr SkColor kIcon = SkColorSetRGB(0xc8, 0xcb, 0xd6);
 inline constexpr SkColor kIconDisabled = SkColorSetRGB(0x4a, 0x4e, 0x5c);
 inline constexpr SkColor kAccent = SkColorSetRGB(0x3d, 0x8b, 0xff);
 
+// Window chrome colors; private windows get a purple tint so they are
+// unmistakable at a glance.
+struct Palette {
+  SkColor frame;      // tab strip / window background
+  SkColor toolbar;    // toolbar, bookmarks bar, active tab
+  SkColor tab_idle;
+  SkColor tab_hover;
+};
+inline constexpr Palette kNormalPalette = {kFrame, kToolbar, kTabIdle,
+                                           kTabHover};
+inline constexpr Palette kPrivatePalette = {
+    SkColorSetRGB(0x1a, 0x14, 0x29), SkColorSetRGB(0x2b, 0x21, 0x45),
+    SkColorSetRGB(0x1a, 0x14, 0x29), SkColorSetRGB(0x22, 0x1a, 0x36)};
+inline constexpr SkColor kPrivateBadge = SkColorSetRGB(0x7b, 0x5c, 0xd6);
+
 inline constexpr int kIconSize = 18;
 inline constexpr int kButtonSize = 32;
 

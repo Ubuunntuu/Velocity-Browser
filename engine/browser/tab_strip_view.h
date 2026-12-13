@@ -11,6 +11,7 @@
 #include "ui/gfx/animation/animation_delegate.h"
 #include "ui/gfx/animation/linear_animation.h"
 #include "ui/views/view.h"
+#include "velocity/browser/ui_style.h"
 
 namespace views { class ImageButton; }
 
@@ -46,7 +47,10 @@ class TabStripView : public views::View, public gfx::AnimationDelegate {
   static constexpr int kMinTabWidth = 72;
   static constexpr int kHeight = 38;
 
-  explicit TabStripView(TabStripDelegate* delegate);
+  // `is_private`: purple palette plus a "Private" label.
+  TabStripView(TabStripDelegate* delegate, bool is_private);
+
+  const style::Palette& palette() const { return palette_; }
   ~TabStripView() override;
 
   // Rebuilds the strip. Never call from inside a tab view's own event handler
@@ -84,6 +88,7 @@ class TabStripView : public views::View, public gfx::AnimationDelegate {
   int tab_width_ = kMaxTabWidth;
 
   raw_ptr<TabStripDelegate> delegate_;
+  style::Palette palette_;
   raw_ptr<views::View> tabs_container_ = nullptr;
   raw_ptr<views::ImageButton> new_tab_button_ = nullptr;
   base::WeakPtrFactory<TabStripView> weak_factory_{this};

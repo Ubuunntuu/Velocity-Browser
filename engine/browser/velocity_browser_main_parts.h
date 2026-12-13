@@ -11,7 +11,7 @@ namespace views { class ViewsDelegate; }
 namespace wm { class WMState; }
 
 namespace velocity {
-class VelocityBrowserContext;
+class ProfileManager;
 
 class VelocityBrowserMainParts : public content::BrowserMainParts {
  public:
@@ -30,7 +30,7 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<views::ViewsDelegate> views_delegate_;
   // Declared before the context so it is destroyed after it.
   std::unique_ptr<os_crypt_async::OSCryptAsync> os_crypt_;
-  std::unique_ptr<VelocityBrowserContext> browser_context_;
+  std::unique_ptr<ProfileManager> profiles_;
 };
 }  // namespace velocity
 #endif

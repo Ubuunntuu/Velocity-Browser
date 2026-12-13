@@ -6,6 +6,7 @@
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/views/view.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "url/gurl.h"
 
 namespace bookmarks { class BookmarkModel; }
@@ -22,7 +23,9 @@ class BookmarkBarView : public views::View {
   using OpenCallback =
       base::RepeatingCallback<void(const GURL&, WindowOpenDisposition)>;
 
-  BookmarkBarView(bookmarks::BookmarkModel* model, OpenCallback open);
+  BookmarkBarView(bookmarks::BookmarkModel* model,
+                  OpenCallback open,
+                  SkColor background);
   ~BookmarkBarView() override;
 
   // Rebuilds the buttons from the model. Called on every model change.

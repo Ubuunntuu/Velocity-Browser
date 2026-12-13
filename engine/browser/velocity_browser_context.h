@@ -3,6 +3,7 @@
 
 #include <memory>
 #include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
 #include "content/public/browser/browser_context.h"
 
 class PrefService;
@@ -25,6 +26,12 @@ class VelocityBrowserContext : public content::BrowserContext {
                          bool off_the_record,
                          os_crypt_async::OSCryptAsync* os_crypt);
   ~VelocityBrowserContext() override;
+
+  // A private profile on top of `parent`: everything it stores (cookies,
+  // cache, site storage, download list) lives in memory only. It records no
+  // history and no session, and shares the parent's settings and bookmarks.
+  static std::unique_ptr<VelocityBrowserContext> CreatePrivate(
+      VelocityBrowserContext* parent);
 
   base::FilePath GetPath() const override;
   bool IsOffTheRecord() override;
@@ -55,10 +62,12 @@ class VelocityBrowserContext : public content::BrowserContext {
   // off-the-record profiles: private browsing never writes history.
   history::HistoryService* history_service() { return history_.get(); }
   // User settings ("<profile>/Preferences"; in memory when off the record).
-  PrefService* prefs() { return prefs_.get(); }
+  PrefService* prefs() { return parent_ ? parent_->prefs() : prefs_.get(); }
   // Bookmarks ("Bookmarks" file in the profile dir, loaded off the UI
   // thread). Null for off-the-record profiles.
-  bookmarks::BookmarkModel* bookmark_model() { return bookmarks_.get(); }
+  bookmarks::BookmarkModel* bookmark_model() {
+    return parent_ ? parent_->bookmark_model() : bookmarks_.get();
+  }
   // Open windows/tabs, saved continuously for restore after restart or
   // crash. Null for off-the-record profiles.
   SessionStore* session_store() { return session_store_.get(); }
@@ -66,6 +75,7 @@ class VelocityBrowserContext : public content::BrowserContext {
  private:
   base::FilePath path_;
   bool off_the_record_;
+  raw_ptr<VelocityBrowserContext> parent_ = nullptr;  // private profiles only
   std::unique_ptr<PrefService> prefs_;  // first: others may read settings
   std::unique_ptr<history::HistoryService> history_;
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;

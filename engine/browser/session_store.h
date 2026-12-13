@@ -78,6 +78,8 @@ class SessionStore : public base::ImportantFileWriter::DataSerializer {
   // current state now and ignore later changes, so tearing down the tabs
   // doesn't overwrite the session with an empty one.
   void FlushAndFreeze();
+  // A new window of this profile opened after FlushAndFreeze(): resume.
+  void Unfreeze();
 
   // base::ImportantFileWriter::DataSerializer
   std::optional<std::string> SerializeData() override;

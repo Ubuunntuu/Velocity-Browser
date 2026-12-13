@@ -13,6 +13,7 @@
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
 #include "components/prefs/pref_service.h"
+#include "velocity/browser/profile_manager.h"
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_browser_context.h"
@@ -69,9 +70,9 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           "user-data-dir");
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
-  browser_context_ = std::make_unique<VelocityBrowserContext>(
-      profile_dir.Append("Default"), /*off_the_record=*/false,
-      os_crypt_.get());
+  profiles_ = std::make_unique<ProfileManager>(profile_dir.Append("Default"),
+                                               os_crypt_.get());
+  VelocityBrowserContext* regular = profiles_->regular();
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
   // just restores the previous session (or opens a new tab).
@@ -79,17 +80,23 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   GURL start = args.empty() ? GURL() : GURL(args[0]);
   if (!start.is_valid()) start = GURL();
 
+  // --private: start with just a private window (nothing restored).
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("private")) {
+    VelocityWindow::Create(profiles_->GetOrCreatePrivate(), start);
+    return 0;
+  }
+
   std::optional<SessionState> session;
-  SessionStore* store = browser_context_->session_store();
-  if (store && browser_context_->prefs()->GetString(prefs::kStartup) == "restore")
+  SessionStore* store = regular->session_store();
+  if (store && regular->prefs()->GetString(prefs::kStartup) == "restore")
     session = store->Load();
   if (session && !session->windows.empty()) {
     for (size_t i = 0; i < session->windows.size(); ++i) {
-      VelocityWindow::Create(browser_context_.get(), i == 0 ? start : GURL(),
+      VelocityWindow::Create(regular, i == 0 ? start : GURL(),
                              &session->windows[i]);
     }
   } else {
-    VelocityWindow::Create(browser_context_.get(), start);
+    VelocityWindow::Create(regular, start);
   }
   return 0;
 }
@@ -102,10 +109,10 @@ void VelocityBrowserMainParts::WillRunMainMessageLoop(
 void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   // Shutdown without closing the window first (logout, SIGTERM): save the
   // session while the windows still exist.
-  if (SessionStore* store = browser_context_->session_store())
+  if (SessionStore* store = profiles_->regular()->session_store())
     store->FlushAndFreeze();
   VelocityWindow::CloseAll();
-  browser_context_.reset();
+  profiles_.reset();  // private profile first, then the regular one
   views_delegate_.reset();
 }
 

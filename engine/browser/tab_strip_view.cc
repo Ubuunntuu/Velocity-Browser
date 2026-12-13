@@ -12,6 +12,7 @@
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/background.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/throbber.h"
@@ -103,9 +104,8 @@ class TabView : public views::View {
   void OnClosePressed() { strip_->PostClose(index_); }
 
   void UpdateBackground() {
-    SkColor color = active_    ? style::kToolbar
-                    : hovered_ ? style::kTabHover
-                               : style::kTabIdle;
+    const style::Palette& p = strip_->palette();
+    SkColor color = active_ ? p.toolbar : hovered_ ? p.tab_hover : p.tab_idle;
     // Rounded top, square bottom: the active tab flows into the toolbar.
     SetBackground(views::CreateRoundedRectBackground(
         color, /*top_radius=*/kTabRadius, /*bottom_radius=*/0.0f));
@@ -127,8 +127,10 @@ END_METADATA
 
 }  // namespace
 
-TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
-  SetBackground(views::CreateSolidBackground(style::kFrame));
+TabStripView::TabStripView(TabStripDelegate* delegate, bool is_private)
+    : delegate_(delegate),
+      palette_(is_private ? style::kPrivatePalette : style::kNormalPalette) {
+  SetBackground(views::CreateSolidBackground(palette_.frame));
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(6, 8, 0, 8),
       /*between_child_spacing=*/4));
@@ -153,6 +155,16 @@ TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
 
   // Spacer soaks up leftover width so tabs stay at their capped size.
   layout->SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
+  if (is_private) {
+    auto* badge = AddChildView(std::make_unique<views::Label>(u"Private"));
+    badge->SetAutoColorReadabilityEnabled(false);
+    badge->SetEnabledColor(SK_ColorWHITE);
+    badge->SetBackground(
+        views::CreateRoundedRectBackground(style::kPrivateBadge, 10.0f));
+    badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(3, 10)));
+    badge->SetTooltipText(
+        u"Private window: history, cookies and site data are not saved");
+  }
   SetPreferredSize(gfx::Size(0, kHeight));
 }
 

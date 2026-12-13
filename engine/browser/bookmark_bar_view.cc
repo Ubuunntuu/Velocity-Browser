@@ -22,9 +22,10 @@ constexpr int kMaxButtonWidth = 180;
 }  // namespace
 
 BookmarkBarView::BookmarkBarView(bookmarks::BookmarkModel* model,
-                                 OpenCallback open)
+                                 OpenCallback open,
+                                 SkColor background)
     : model_(model), open_(std::move(open)) {
-  SetBackground(views::CreateSolidBackground(style::kToolbar));
+  SetBackground(views::CreateSolidBackground(background));
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(0, 6, 4, 6),
       /*between_child_spacing=*/2));

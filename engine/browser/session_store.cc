@@ -156,6 +156,12 @@ void SessionStore::FlushAndFreeze() {
   if (data) writer_.WriteNow(std::move(*data));
 }
 
+void SessionStore::Unfreeze() {
+  if (!frozen_) return;
+  frozen_ = false;
+  MarkDirty();
+}
+
 std::optional<std::string> SessionStore::SerializeData() {
   // After FlushAndFreeze() the windows are being torn down; a late scheduled
   // write would capture an empty session and overwrite the real one.

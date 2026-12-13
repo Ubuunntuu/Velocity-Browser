@@ -36,6 +36,7 @@
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/downloads_bubble.h"
 #include "velocity/browser/history_tab_helper.h"
+#include "velocity/browser/profile_manager.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
@@ -55,7 +56,7 @@ namespace {
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
-  kShowDownloads, kReopenClosedTab,
+  kShowDownloads, kReopenClosedTab, kNewWindow, kNewPrivateWindow,
   kReload, kBack, kForward,
 };
 
@@ -95,6 +96,8 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_B, kCtrlShift, Command::kToggleBookmarkBar},
     {ui::VKEY_J, kCtrl, Command::kShowDownloads},
     {ui::VKEY_T, kCtrlShift, Command::kReopenClosedTab},
+    {ui::VKEY_N, kCtrl, Command::kNewWindow},
+    {ui::VKEY_N, kCtrlShift, Command::kNewPrivateWindow},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -161,6 +164,9 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   self->widget_->Init(std::move(params));
   self->RegisterAccelerators();
 
+  // A new normal window after the last one closed (e.g. Ctrl+N from a
+  // private window): resume saving the session.
+  if (SessionStore* store = self->session_store()) store->Unfreeze();
   if (restore) {
     self->restoring_ = true;
     for (const TabState& tab : restore->tabs) {
@@ -196,6 +202,14 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
     self->web_view_->RequestFocus();
   }
   return self;
+}
+
+// static
+bool VelocityWindow::HasWindowFor(content::BrowserContext* ctx) {
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ == ctx) return true;
+  }
+  return false;
 }
 
 // static
@@ -258,17 +272,21 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   delegate_->RegisterWindowClosingCallback(base::BindOnce(
       &VelocityWindow::OnWindowClosing, weak_factory_.GetWeakPtr()));
   auto* root = delegate_->SetContentsView(std::make_unique<views::View>());
-  root->SetBackground(views::CreateSolidBackground(style::kFrame));
+  const bool is_private = browser_context_->IsOffTheRecord();
+  const style::Palette& palette =
+      is_private ? style::kPrivatePalette : style::kNormalPalette;
+  root->SetBackground(views::CreateSolidBackground(palette.frame));
 
   // Vertical: tab strip, toolbar, then the page takes all remaining space.
   auto* layout = root->SetLayoutManager(
       std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical));
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
 
-  tab_strip_ = root->AddChildView(std::make_unique<TabStripView>(this));
+  tab_strip_ =
+      root->AddChildView(std::make_unique<TabStripView>(this, is_private));
 
   auto toolbar = std::make_unique<views::View>();
-  toolbar->SetBackground(views::CreateSolidBackground(style::kToolbar));
+  toolbar->SetBackground(views::CreateSolidBackground(palette.toolbar));
   auto* bar = toolbar->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(5, 8),
       /*between_child_spacing=*/4));
@@ -336,7 +354,8 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
              WindowOpenDisposition disposition) {
             if (w) w->OpenURL(url, disposition);
           },
-          weak)));
+          weak),
+      palette.toolbar));
   if (bookmark_model()) bookmark_model()->AddObserver(this);
 
   // Settings take effect live in every window.
@@ -384,6 +403,8 @@ VelocityWindow::~VelocityWindow() {
     item->RemoveObserver(this);
   observed_downloads_.clear();
   if (download_manager_) download_manager_->RemoveObserver(this);
+  SessionStore* store = session_store();
+  const bool was_private = browser_context_->IsOffTheRecord();
   std::erase(Windows(), this);
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
@@ -400,6 +421,18 @@ VelocityWindow::~VelocityWindow() {
   widget_.reset();  // destroys the views tree
   delegate_.reset();
   tabs_.clear();
+  // Other windows remain: drop this one from the saved session (no-op once
+  // the store is frozen at the profile's last window).
+  if (store) store->MarkDirty();
+  if (was_private) {
+    // Last private window gone -> destroy the private profile and its
+    // in-memory cookies/cache/storage. Posted: never from inside teardown.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce([] {
+          if (ProfileManager* profiles = ProfileManager::Get())
+            profiles->DestroyPrivateIfUnused();
+        }));
+  }
   if (Windows().empty() && QuitClosure()) std::move(QuitClosure()).Run();
 }
 
@@ -668,7 +701,10 @@ void VelocityWindow::UpdateToolbar() {
     if (omnibox_->GetText() != text) omnibox_->SetText(text);
   }
   std::u16string title = wc->GetTitle();
-  delegate_->SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
+  const std::u16string app = browser_context_->IsOffTheRecord()
+                                 ? u"VELOCITY Private"
+                                 : u"VELOCITY";
+  delegate_->SetTitle(title.empty() ? app : title + u" — " + app);
   UpdateStar();
 }
 
@@ -725,6 +761,12 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 break;
               case Command::kShowBookmarks:
                 w->ShowInternalPage(kBookmarksHost);
+                break;
+              case Command::kNewWindow:  // always a normal window
+                Create(ProfileManager::Get()->regular(), GURL());
+                break;
+              case Command::kNewPrivateWindow:
+                Create(ProfileManager::Get()->GetOrCreatePrivate(), GURL());
                 break;
               case Command::kReopenClosedTab:
                 w->ReopenClosedTab();
@@ -908,9 +950,12 @@ void VelocityWindow::OnWindowClosing() {
   // Take the window off screen immediately (title-bar ×, Alt+F4, last tab);
   // tearing down tabs and shutting down then happens out of sight.
   if (widget_) widget_->Hide();
-  // Last window: save the session as it is now (its tabs are about to be
-  // torn down, which must not be recorded as "no tabs").
-  if (Windows().size() == 1) {
+  // Last window of this profile: save the session as it is now (its tabs
+  // are about to be torn down, which must not be recorded as "no tabs").
+  size_t same_profile = 0;
+  for (VelocityWindow* w : Windows())
+    same_profile += w->browser_context_ == browser_context_;
+  if (same_profile == 1) {
     if (auto* store = session_store()) store->FlushAndFreeze();
   }
   // Native window is going away; delete ourselves once the stack unwinds.

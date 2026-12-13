@@ -56,6 +56,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   static VelocityWindow* Create(content::BrowserContext* ctx,
                                 const GURL& url,
                                 const WindowState* restore = nullptr);
+  static bool HasWindowFor(content::BrowserContext* ctx);
   // Current tabs of every window of `ctx`, for the session file.
   static SessionState CaptureSession(content::BrowserContext* ctx);
   static void CloseAll();
