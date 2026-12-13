@@ -28,20 +28,23 @@
 #include "ui/views/widget/widget_delegate.h"
 #include "content/public/common/url_constants.h"
 #include "components/bookmarks/browser/bookmark_model.h"
+#include "components/vector_icons/vector_icons.h"
+#include "ui/views/controls/button/image_button.h"
+#include "ui/views/view_class_properties.h"
 #include "content/public/browser/page_navigator.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
+#include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
+#include "velocity/browser/ui_style.h"
 #include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
 
 namespace {
-constexpr SkColor kCharcoal = SkColorSetRGB(0x14, 0x15, 0x1a);
-constexpr SkColor kPanel = SkColorSetRGB(0x1e, 0x20, 0x28);
 
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
@@ -148,6 +151,11 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   self->RegisterAccelerators();
 
   auto* contents = self->AddTab(self->NewContents(), 0, /*foreground=*/true);
+  static bool first_window = true;
+  if (first_window) {
+    first_window = false;
+    RecordFirstPaint(contents);
+  }
   self->widget_->Show();
   if (url.is_valid()) {
     contents->GetController().LoadURLWithParams(
@@ -175,7 +183,7 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   delegate_->RegisterWindowClosingCallback(base::BindOnce(
       &VelocityWindow::OnWindowClosing, weak_factory_.GetWeakPtr()));
   auto* root = delegate_->SetContentsView(std::make_unique<views::View>());
-  root->SetBackground(views::CreateSolidBackground(kCharcoal));
+  root->SetBackground(views::CreateSolidBackground(style::kFrame));
 
   // Vertical: tab strip, toolbar, then the page takes all remaining space.
   auto* layout = root->SetLayoutManager(
@@ -185,30 +193,28 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   tab_strip_ = root->AddChildView(std::make_unique<TabStripView>(this));
 
   auto toolbar = std::make_unique<views::View>();
-  toolbar->SetBackground(views::CreateSolidBackground(kPanel));
+  toolbar->SetBackground(views::CreateSolidBackground(style::kToolbar));
   auto* bar = toolbar->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(6),
-      /*between_child_spacing=*/6));
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(5, 8),
+      /*between_child_spacing=*/4));
   bar->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
   auto weak = weak_factory_.GetWeakPtr();
-  back_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+  back_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
             if (w && w->active()) w->active()->GetController().GoBack();
           },
           weak),
-      u"←"));
-  back_->SetTooltipText(u"Back (Alt+Left)");
-  forward_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+      vector_icons::kArrowBackIcon, u"Back (Alt+Left)"));
+  forward_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
             if (w && w->active()) w->active()->GetController().GoForward();
           },
           weak),
-      u"→"));
-  forward_->SetTooltipText(u"Forward (Alt+Right)");
-  auto* reload = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+      vector_icons::kArrowForwardIcon, u"Forward (Alt+Right)"));
+  toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
             if (w && w->active()) {
@@ -217,22 +223,21 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
             }
           },
           weak),
-      u"↻"));
-  reload->SetTooltipText(u"Reload (Ctrl+R)");
+      vector_icons::kRefreshIcon, u"Reload (Ctrl+R)"));
   omnibox_ = toolbar->AddChildView(std::make_unique<views::Textfield>());
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
+  omnibox_->SetPlaceholderText(u"Search DuckDuckGo or type a URL");
+  omnibox_->SetProperty(views::kMarginsKey, gfx::Insets::VH(0, 6));
   bar->SetFlexForView(omnibox_, 1);  // omnibox takes the toolbar's spare width
-  star_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+  star_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
             if (w) w->ToggleBookmarkForActiveTab();
           },
           weak),
-      u"☆"));
-  star_->SetTooltipText(u"Bookmark this page (Ctrl+D)");
-  star_->SetAccessibleName(u"Bookmark this page");
-  root->AddChildView(std::move(toolbar));
+      vector_icons::kStarOldIcon, u"Bookmark this page (Ctrl+D)"));
+  toolbar_ = root->AddChildView(std::move(toolbar));
 
   bookmark_bar_ = root->AddChildView(std::make_unique<BookmarkBarView>(
       bookmark_model(),
@@ -258,6 +263,7 @@ VelocityWindow::~VelocityWindow() {
   web_view_->SetWebContents(nullptr);
   web_view_ = nullptr;
   tab_strip_ = nullptr;
+  toolbar_ = nullptr;
   bookmark_bar_ = nullptr;
   star_ = nullptr;
   omnibox_ = nullptr;
@@ -310,6 +316,7 @@ void VelocityWindow::SelectTab(size_t index) {
   if (index >= tabs_.size()) return;
   active_index_ = index;
   web_view_->SetWebContents(tabs_[index].get());
+  omnibox_edited_ = false;  // unsent edits belong to the tab we left
   UpdateToolbar();
   UpdateTabStrip();
   const GURL& url = active()->GetVisibleURL();
@@ -377,8 +384,12 @@ void VelocityWindow::UpdateStar() {
   const GURL url = active() ? active()->GetLastCommittedURL() : GURL();
   const bool can = model && model->loaded() && IsBookmarkableURL(url);
   const bool on = can && model->IsBookmarked(url);
-  star_->SetEnabled(can);
-  star_->SetText(on ? u"★" : u"☆");
+  style::SetButtonEnabled(star_, can);
+  if (on) {
+    style::SetButtonIcon(star_, vector_icons::kStarFilledIcon, style::kAccent);
+  } else {
+    style::SetButtonIcon(star_, vector_icons::kStarOldIcon);
+  }
   star_->SetTooltipText(on ? u"Remove bookmark (Ctrl+D)"
                            : u"Bookmark this page (Ctrl+D)");
 }
@@ -408,6 +419,7 @@ void VelocityWindow::Navigate(const std::string& text) {
   if (!url.is_valid() || !active()) return;
   content::NavigationController::LoadURLParams p(url);
   p.transition_type = ui::PAGE_TRANSITION_TYPED;
+  omnibox_edited_ = false;
   active()->GetController().LoadURLWithParams(p);
   web_view_->RequestFocus();
 }
@@ -415,12 +427,16 @@ void VelocityWindow::Navigate(const std::string& text) {
 void VelocityWindow::UpdateToolbar() {
   content::WebContents* wc = active();
   if (!wc) return;
-  back_->SetEnabled(wc->GetController().CanGoBack());
-  forward_->SetEnabled(wc->GetController().CanGoForward());
-  if (!omnibox_->HasFocus()) {
+  style::SetButtonEnabled(back_, wc->GetController().CanGoBack());
+  style::SetButtonEnabled(forward_, wc->GetController().CanGoForward());
+  // Show the page's URL unless the user is mid-edit. (Focus alone is not
+  // "editing": the omnibox can keep focus across a navigation.)
+  if (!omnibox_edited_) {
     const GURL& url = wc->GetVisibleURL();
-    omnibox_->SetText(url.IsAboutBlank() ? std::u16string()
-                                         : base::UTF8ToUTF16(url.spec()));
+    std::u16string text = url.is_empty() || url.IsAboutBlank()
+                              ? std::u16string()
+                              : base::UTF8ToUTF16(url.spec());
+    if (omnibox_->GetText() != text) omnibox_->SetText(text);
   }
   std::u16string title = wc->GetTitle();
   delegate_->SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
@@ -484,7 +500,7 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 w->ToggleBookmarkForActiveTab();
                 break;
               case Command::kToggleBookmarkBar:
-                w->bookmark_bar_->SetVisible(!w->bookmark_bar_->GetVisible());
+                w->bookmark_bar_->ToggleUserVisible();
                 break;
               case Command::kFocusOmnibox:
                 w->FocusOmnibox();
@@ -600,6 +616,19 @@ void VelocityWindow::LoadingStateChanged(content::WebContents* source,
   UpdateTabStrip();
 }
 
+void VelocityWindow::ContentsMouseEvent(content::WebContents* source,
+                                        const ui::Event& event) {
+  // The mouse is over the page, so no button in the window chrome can be
+  // hovered. (The page is a separate native child window, so the chrome does
+  // not always receive the mouse-exit event.)
+  if (event.type() == ui::EventType::kMouseMoved ||
+      event.type() == ui::EventType::kMouseEntered) {
+    style::ClearHover(tab_strip_);
+    style::ClearHover(toolbar_);
+    style::ClearHover(bookmark_bar_);
+  }
+}
+
 void VelocityWindow::CloseContents(content::WebContents* source) {
   // window.close(): defer, since `source` is on the stack.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
@@ -621,11 +650,17 @@ bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
     return true;
   }
   if (e.key_code() == ui::VKEY_ESCAPE && active()) {  // revert edits
+    omnibox_edited_ = false;
     web_view_->RequestFocus();
     UpdateToolbar();
     return true;
   }
   return false;
+}
+
+void VelocityWindow::ContentsChanged(views::Textfield* sender,
+                                     const std::u16string& new_contents) {
+  omnibox_edited_ = true;  // only user edits reach this, not SetText()
 }
 
 void VelocityWindow::OnWindowClosing() {

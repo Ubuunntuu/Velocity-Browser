@@ -9,7 +9,7 @@
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/view.h"
 
-namespace views { class LabelButton; }
+namespace views { class ImageButton; }
 
 namespace velocity {
 
@@ -38,7 +38,7 @@ class TabStripView : public views::View {
  public:
   static constexpr int kMaxTabWidth = 220;
   static constexpr int kMinTabWidth = 72;
-  static constexpr int kHeight = 34;
+  static constexpr int kHeight = 38;
 
   explicit TabStripView(TabStripDelegate* delegate);
   ~TabStripView() override;
@@ -59,7 +59,7 @@ class TabStripView : public views::View {
 
   raw_ptr<TabStripDelegate> delegate_;
   raw_ptr<views::View> tabs_container_ = nullptr;
-  raw_ptr<views::LabelButton> new_tab_button_ = nullptr;
+  raw_ptr<views::ImageButton> new_tab_button_ = nullptr;
   base::WeakPtrFactory<TabStripView> weak_factory_{this};
 };
 

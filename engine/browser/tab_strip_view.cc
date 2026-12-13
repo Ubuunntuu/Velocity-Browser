@@ -5,56 +5,70 @@
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
+#include "components/vector_icons/vector_icons.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/events/event.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/background.h"
-#include "ui/views/controls/button/label_button.h"
+#include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/throbber.h"
 #include "ui/views/layout/box_layout.h"
+#include "velocity/browser/ui_style.h"
 
 namespace velocity {
 
 namespace {
-constexpr SkColor kStripBg = SkColorSetRGB(0x14, 0x15, 0x1a);
-constexpr SkColor kActiveTab = SkColorSetRGB(0x1e, 0x20, 0x28);  // = toolbar
-constexpr SkColor kInactiveTab = SkColorSetRGB(0x19, 0x1a, 0x21);
-constexpr SkColor kActiveText = SkColorSetRGB(0xe6, 0xe8, 0xef);
-constexpr SkColor kInactiveText = SkColorSetRGB(0x8a, 0x8f, 0xa0);
+
+constexpr float kTabRadius = 8.0f;
 
 // One tab: title (elided) + close button. Left click selects, middle click
-// closes, like every mainstream browser.
+// closes. Updated in place when its title/state changes.
 class TabView : public views::View {
   METADATA_HEADER(TabView, views::View)
 
  public:
-  TabView(TabStripView* strip, size_t index, const TabInfo& info, bool active)
-      : strip_(strip), index_(index) {
-    SetBackground(views::CreateRoundedRectBackground(
-        active ? kActiveTab : kInactiveTab, 6));
+  TabView(TabStripView* strip, size_t index) : strip_(strip), index_(index) {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
-        gfx::Insets::TLBR(0, 10, 0, 2), /*between_child_spacing=*/4));
+        gfx::Insets::TLBR(0, 12, 0, 4), /*between_child_spacing=*/6));
     layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
 
-    std::u16string title = info.title.empty() ? u"New Tab" : info.title;
-    if (info.loading) title = u"◌ " + title;
-    auto* label = AddChildView(std::make_unique<views::Label>(title));
-    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    label->SetElideBehavior(gfx::ELIDE_TAIL);
-    label->SetAutoColorReadabilityEnabled(false);
-    label->SetEnabledColor(active ? kActiveText : kInactiveText);
-    label->SetTooltipText(title);
-    layout->SetFlexForView(label, 1, /*use_min_size=*/true);
+    // Spinner shown only while the tab loads (animates only while running).
+    throbber_ = AddChildView(std::make_unique<views::Throbber>(/*diameter=*/14));
+    throbber_->SetVisible(false);
 
-    auto* close = AddChildView(std::make_unique<views::LabelButton>(
-        base::BindRepeating(&TabStripView::PostClose,
-                            base::Unretained(strip_.get()), index_),
-        u"×"));
-    close->SetEnabledTextColors(active ? kActiveText : kInactiveText);
-    close->SetAccessibleName(u"Close tab");
-    close->SetTooltipText(u"Close tab (Ctrl+W)");
+    title_ = AddChildView(std::make_unique<views::Label>());
+    title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    title_->SetElideBehavior(gfx::FADE_TAIL);
+    title_->SetAutoColorReadabilityEnabled(false);
+    layout->SetFlexForView(title_, 1, /*use_min_size=*/true);
+
+    auto close = style::MakeIconButton(
+        base::BindRepeating(&TabView::OnClosePressed, base::Unretained(this)),
+        vector_icons::kCloseIcon, u"Close tab (Ctrl+W)",
+        /*icon_size=*/16, /*button_size=*/24);
+    close_ = AddChildView(std::move(close));
+  }
+
+  void Update(size_t index, const TabInfo& info, bool active) {
+    index_ = index;
+    std::u16string title = info.title.empty() ? u"New Tab" : info.title;
+    if (info.loading != throbber_->GetVisible()) {
+      throbber_->SetVisible(info.loading);
+      info.loading ? throbber_->Start() : throbber_->Stop();
+    }
+    if (title_->GetText() != title) {
+      title_->SetText(title);
+      title_->SetTooltipText(title);
+    }
+    if (active_ != active || first_update_) {
+      active_ = active;
+      first_update_ = false;
+      title_->SetEnabledColor(active ? style::kText : style::kTextMuted);
+      UpdateBackground();
+    }
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -65,10 +79,35 @@ class TabView : public views::View {
     }
     return true;
   }
+  void OnMouseEntered(const ui::MouseEvent&) override {
+    hovered_ = true;
+    UpdateBackground();
+  }
+  void OnMouseExited(const ui::MouseEvent&) override {
+    hovered_ = false;
+    UpdateBackground();
+  }
 
  private:
+  void OnClosePressed() { strip_->PostClose(index_); }
+
+  void UpdateBackground() {
+    SkColor color = active_    ? style::kToolbar
+                    : hovered_ ? style::kTabHover
+                               : style::kTabIdle;
+    // Rounded top, square bottom: the active tab flows into the toolbar.
+    SetBackground(views::CreateRoundedRectBackground(
+        color, /*top_radius=*/kTabRadius, /*bottom_radius=*/0.0f));
+  }
+
   raw_ptr<TabStripView> strip_;
   size_t index_;
+  raw_ptr<views::Throbber> throbber_ = nullptr;
+  raw_ptr<views::Label> title_ = nullptr;
+  raw_ptr<views::ImageButton> close_ = nullptr;
+  bool active_ = false;
+  bool hovered_ = false;
+  bool first_update_ = true;
 };
 
 BEGIN_METADATA(TabView)
@@ -77,12 +116,12 @@ END_METADATA
 }  // namespace
 
 TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
-  SetBackground(views::CreateSolidBackground(kStripBg));
+  SetBackground(views::CreateSolidBackground(style::kFrame));
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(4, 6, 0, 6),
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(6, 8, 0, 8),
       /*between_child_spacing=*/4));
   layout->set_cross_axis_alignment(
-      views::BoxLayout::CrossAxisAlignment::kCenter);
+      views::BoxLayout::CrossAxisAlignment::kEnd);
 
   auto container = std::make_unique<views::View>();
   container->SetLayoutManager(std::make_unique<views::BoxLayout>(
@@ -90,16 +129,15 @@ TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
       /*between_child_spacing=*/2));
   tabs_container_ = AddChildView(std::move(container));
 
-  new_tab_button_ = AddChildView(std::make_unique<views::LabelButton>(
+  auto new_tab = style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<TabStripView> strip) {
             if (strip) strip->delegate_->NewTab();
           },
           weak_factory_.GetWeakPtr()),
-      u"+"));
-  new_tab_button_->SetEnabledTextColors(kActiveText);
-  new_tab_button_->SetAccessibleName(u"New tab");
-  new_tab_button_->SetTooltipText(u"New tab (Ctrl+T)");
+      vector_icons::kAdd2Icon, u"New tab (Ctrl+T)", /*icon_size=*/16,
+      /*button_size=*/28);
+  new_tab_button_ = AddChildView(std::move(new_tab));
 
   // Spacer soaks up leftover width so tabs stay at their capped size.
   layout->SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
@@ -109,23 +147,29 @@ TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
 TabStripView::~TabStripView() = default;
 
 void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
-  tabs_container_->RemoveAllChildViews();
+  // Reuse existing tab views; only add/remove the difference. Title and
+  // loading changes then cost a label update, not a view-tree rebuild.
+  const size_t old_count = tabs_container_->children().size();
+  for (size_t i = old_count; i > tabs.size(); --i)
+    tabs_container_->RemoveChildViewT(tabs_container_->children()[i - 1]);
+  for (size_t i = tabs_container_->children().size(); i < tabs.size(); ++i)
+    tabs_container_->AddChildView(std::make_unique<TabView>(this, i));
   for (size_t i = 0; i < tabs.size(); ++i) {
-    tabs_container_->AddChildView(
-        std::make_unique<TabView>(this, i, tabs[i], i == active));
+    static_cast<TabView*>(tabs_container_->children()[i])
+        ->Update(i, tabs[i], i == active);
   }
-  UpdateTabWidths();
+  if (old_count != tabs.size()) UpdateTabWidths();
 }
 
 void TabStripView::OnBoundsChanged(const gfx::Rect& previous_bounds) {
-  UpdateTabWidths();
+  if (previous_bounds.width() != width()) UpdateTabWidths();
 }
 
 void TabStripView::UpdateTabWidths() {
   const size_t n = tabs_container_->children().size();
   if (n == 0) return;
   const int spacing = 2 * static_cast<int>(n - 1);
-  const int available = width() - GetInsets().width() - 12 /*margins*/ -
+  const int available = width() - GetInsets().width() - 16 /*margins*/ -
                         new_tab_button_->GetPreferredSize().width() - 8 -
                         spacing;
   const int per_tab = width() == 0

@@ -42,5 +42,13 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - ⬜ Folders on the bar, drag-reorder, undo delete
 - ⬜ Downloads · profiles · settings · workspaces · split screen · session recovery
 
+## UI & performance pass (2026-12-13, user-confirmed)
+- ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click
+- ✅ Rounded tabs that update in place, tab loading spinner, larger tab close button; bookmarks bar hides when empty
+- ✅ Fixed: omnibox kept stale/empty text after navigation; hover circles stuck after clicks or when the mouse moved into the page
+- ✅ `scripts/bench.sh`: hidden-KWin startup + memory benchmark — 1.46 s to first paint, ~200 MB private (developer component build; see PERFORMANCE.md)
+- ⬜ Release build (no component build/DCHECKs, ThinLTO/PGO) + before/after numbers
+- ⬜ Startup tracing (`--trace-startup` writes no file yet)
+
 ## Phase 3–8
 ⬜ Not started — see spec §11.

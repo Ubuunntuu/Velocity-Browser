@@ -18,7 +18,7 @@
 namespace bookmarks { class BookmarkModel; }
 namespace content { class BrowserContext; class WebContents; }
 namespace views {
-class LabelButton;
+class ImageButton;
 class Textfield;
 class WebView;
 class Widget;
@@ -70,6 +70,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   void LoadingStateChanged(content::WebContents* source,
                            bool should_show_loading_ui) override;
   void CloseContents(content::WebContents* source) override;
+  void ContentsMouseEvent(content::WebContents* source,
+                          const ui::Event& event) override;
   content::KeyboardEventProcessingResult PreHandleKeyboardEvent(
       content::WebContents* source,
       const input::NativeWebKeyboardEvent& event) override;
@@ -77,6 +79,8 @@ class VelocityWindow : public content::WebContentsDelegate,
                            const input::NativeWebKeyboardEvent& event) override;
 
   // views::TextfieldController
+  void ContentsChanged(views::Textfield* sender,
+                       const std::u16string& new_contents) override;
   bool HandleKeyEvent(views::Textfield* sender,
                       const ui::KeyEvent& key_event) override;
 
@@ -116,15 +120,17 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::unique_ptr<views::Widget> widget_;
   std::vector<std::unique_ptr<content::WebContents>> tabs_;
   size_t active_index_ = 0;
+  bool omnibox_edited_ = false;  // user typed since the last navigation
   std::vector<ui::Accelerator> accelerators_;
   views::UnhandledKeyboardEventHandler unhandled_keyboard_;
   raw_ptr<TabStripView> tab_strip_ = nullptr;
+  raw_ptr<views::View> toolbar_ = nullptr;
   raw_ptr<BookmarkBarView> bookmark_bar_ = nullptr;
-  raw_ptr<views::LabelButton> star_ = nullptr;
+  raw_ptr<views::ImageButton> star_ = nullptr;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::Textfield> omnibox_ = nullptr;
-  raw_ptr<views::LabelButton> back_ = nullptr;
-  raw_ptr<views::LabelButton> forward_ = nullptr;
+  raw_ptr<views::ImageButton> back_ = nullptr;
+  raw_ptr<views::ImageButton> forward_ = nullptr;
   base::WeakPtrFactory<VelocityWindow> weak_factory_{this};
 };
 

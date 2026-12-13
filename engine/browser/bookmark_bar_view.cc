@@ -13,19 +13,18 @@
 #include "ui/views/background.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/layout/box_layout.h"
+#include "velocity/browser/ui_style.h"
 
 namespace velocity {
 
 namespace {
-constexpr SkColor kBarBg = SkColorSetRGB(0x1e, 0x20, 0x28);  // = toolbar
-constexpr SkColor kText = SkColorSetRGB(0xc8, 0xcb, 0xd6);
 constexpr int kMaxButtonWidth = 180;
 }  // namespace
 
 BookmarkBarView::BookmarkBarView(bookmarks::BookmarkModel* model,
                                  OpenCallback open)
     : model_(model), open_(std::move(open)) {
-  SetBackground(views::CreateSolidBackground(kBarBg));
+  SetBackground(views::CreateSolidBackground(style::kToolbar));
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(0, 6, 4, 6),
       /*between_child_spacing=*/2));
@@ -39,7 +38,11 @@ BookmarkBarView::~BookmarkBarView() = default;
 
 void BookmarkBarView::Rebuild() {
   RemoveAllChildViews();
-  if (!model_ || !model_->loaded()) return;
+  has_items_ = false;
+  if (!model_ || !model_->loaded()) {
+    UpdateVisibility();
+    return;
+  }
   for (const auto& child : model_->bookmark_bar_node()->children()) {
     if (!child->is_url()) continue;
     const GURL url = child->url();
@@ -53,13 +56,24 @@ void BookmarkBarView::Rebuild() {
                                   : child->GetTitle()));
     button->SetTriggerableEventFlags(ui::EF_LEFT_MOUSE_BUTTON |
                                      ui::EF_MIDDLE_MOUSE_BUTTON);
-    button->SetEnabledTextColors(kText);
+    button->SetEnabledTextColors(style::kTextMuted);
     button->SetElideBehavior(gfx::ELIDE_TAIL);
     button->SetMaxSize(gfx::Size(kMaxButtonWidth, 0));
     button->SetTooltipText(base::UTF8ToUTF16(url.spec()));
+    has_items_ = true;
   }
+  UpdateVisibility();
   InvalidateLayout();
   SchedulePaint();
+}
+
+void BookmarkBarView::ToggleUserVisible() {
+  user_visible_ = !user_visible_;
+  UpdateVisibility();
+}
+
+void BookmarkBarView::UpdateVisibility() {
+  SetVisible(user_visible_ && has_items_);
 }
 
 BEGIN_METADATA(BookmarkBarView)

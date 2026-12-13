@@ -8,6 +8,7 @@
 #include "components/os_crypt/async/browser/posix_key_provider.h"
 #include "content/public/browser/webui_config_map.h"
 #include "ui/display/screen.h"
+#include "ui/native_theme/native_theme.h"
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
@@ -26,6 +27,10 @@ void VelocityBrowserMainParts::ToolkitInitialized() {
   wm_state_ = std::make_unique<wm::WMState>();
   screen_ = views::CreateDesktopScreen();
   views_delegate_ = std::make_unique<VelocityViewsDelegate>();
+  // VELOCITY's chrome is dark: every views control (textfields, focus rings,
+  // ink drops) uses the dark color pipeline instead of the light default.
+  ui::NativeTheme::SetPreferredColorSchemeOverride(
+      ui::NativeTheme::PreferredColorScheme::kDark);
 }
 
 int VelocityBrowserMainParts::PreMainMessageLoopRun() {
@@ -49,8 +54,14 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   os_crypt_ =
       std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
 
+  // --user-data-dir=<dir> (standard Chromium switch) picks another profile
+  // location, e.g. a throwaway one for benchmarks and tests.
+  base::FilePath profile_dir =
+      base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+          "user-data-dir");
+  if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
   browser_context_ = std::make_unique<VelocityBrowserContext>(
-      home.Append(".config/velocity/Default"), /*off_the_record=*/false,
+      profile_dir.Append("Default"), /*off_the_record=*/false,
       os_crypt_.get());
 
   const auto& args = base::CommandLine::ForCurrentProcess()->GetArgs();

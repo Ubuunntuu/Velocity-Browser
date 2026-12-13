@@ -23,3 +23,12 @@
   set up with the desktop keyring (Secret Service) for encrypting profile data.
 - velocity.pak now includes component strings; velocity_unittests has its own
   launcher that loads it.
+- UI pass: dark window chrome, vector icons with state-driven hover circles,
+  rounded in-place-updating tabs with a loading spinner, larger tab close
+  button, bookmarks bar hidden when empty. Toolbar buttons no longer take
+  focus on click.
+- Fixed: address bar stayed empty/stale after navigation; hover circles stuck
+  after clicking or when moving the mouse into the page.
+- scripts/bench.sh: startup (launch to first paint) and memory (USS/PSS)
+  benchmark in a hidden KWin session; results in PERFORMANCE.md.
+- `--user-data-dir` selects the profile location.
