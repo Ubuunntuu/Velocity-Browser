@@ -27,9 +27,18 @@ if [[ "$VER" == PIN_AT_BOOTSTRAP ]]; then
 fi
 
 cd src
-git fetch --depth=1 origin "refs/tags/$VER:refs/tags/$VER"
-git checkout -f "tags/$VER"
-gclient sync -D --no-history --with_branch_heads --with_tags --nohooks
+if [[ "$(git describe --tags --exact-match 2>/dev/null)" != "$VER" ]]; then
+  git fetch --depth=1 origin "refs/tags/$VER:refs/tags/$VER"
+  git checkout -f "tags/$VER"
+fi
+# No --with_tags/--with_branch_heads: fetching every dep's tags triggers
+# googlesource rate limiting (HTTP 429). Retry with backoff if it still happens.
+for attempt in 1 2 3 4 5; do
+  if gclient sync -D --no-history --nohooks --jobs 4; then break; fi
+  (( attempt == 5 )) && { echo "error: gclient sync failed 5 times" >&2; exit 1; }
+  echo "gclient sync failed (attempt $attempt); retrying in $((attempt * 120))s" >&2
+  sleep $((attempt * 120))
+done
 
 ./build/install-build-deps.sh --no-prompt --no-chromeos-fonts || \
   echo "warning: install-build-deps failed; install missing -devel packages manually" >&2
