@@ -16,8 +16,7 @@
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/webview/webview.h"
-#include "ui/views/layout/flex_layout.h"
-#include "ui/views/layout/flex_layout_view.h"
+#include "ui/views/layout/box_layout.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
 
@@ -104,15 +103,17 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
   auto* root = delegate_->SetContentsView(std::make_unique<views::View>());
   root->SetBackground(views::CreateSolidBackground(kCharcoal));
 
-  auto* layout = root->SetLayoutManager(std::make_unique<views::FlexLayout>());
-  layout->SetOrientation(views::LayoutOrientation::kVertical);
+  // Vertical: fixed-height toolbar on top, the page takes all remaining space.
+  auto* layout = root->SetLayoutManager(
+      std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
 
-  auto toolbar = std::make_unique<views::FlexLayoutView>();
-  toolbar->SetOrientation(views::LayoutOrientation::kHorizontal);
+  auto toolbar = std::make_unique<views::View>();
   toolbar->SetBackground(views::CreateSolidBackground(kPanel));
-  toolbar->SetInteriorMargin(gfx::Insets(6));
-  toolbar->SetDefault(views::kMarginsKey, gfx::Insets::VH(0, 3));
-  toolbar->SetCrossAxisAlignment(views::LayoutAlignment::kCenter);
+  auto* bar = toolbar->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(6),
+      /*between_child_spacing=*/6));
+  bar->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
   auto* contents_ptr = web_contents_.get();
   back_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
@@ -135,19 +136,13 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
   omnibox_ = toolbar->AddChildView(std::make_unique<views::Textfield>());
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
-  omnibox_->SetProperty(
-      views::kFlexBehaviorKey,
-      views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
-                               views::MaximumFlexSizeRule::kUnbounded));
+  bar->SetFlexForView(omnibox_, 1);  // omnibox takes the toolbar's spare width
   root->AddChildView(std::move(toolbar));
 
   web_view_ = root->AddChildView(
       std::make_unique<views::WebView>(web_contents_->GetBrowserContext()));
   web_view_->SetWebContents(web_contents_.get());
-  web_view_->SetProperty(
-      views::kFlexBehaviorKey,
-      views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
-                               views::MaximumFlexSizeRule::kUnbounded));
+  layout->SetFlexForView(web_view_, 1);  // page takes the window's spare height
   UpdateToolbar();
 }
 

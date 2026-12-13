@@ -9,3 +9,6 @@
 - Security guard now scoped to the browser process (child processes legitimately
   receive internal switches such as --no-zygote-sandbox).
 - Build/fetch monitor app (Qt).
+- Window layout switched to BoxLayout: the toolbar no longer swallows the
+  window; pages render (Wikipedia verified).
+- build.sh: default targets passed as separate arguments.
