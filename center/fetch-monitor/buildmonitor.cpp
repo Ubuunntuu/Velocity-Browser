@@ -1,6 +1,7 @@
 #include "buildmonitor.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 
@@ -13,6 +14,14 @@ BuildMonitor::BuildMonitor(QString src, QString out, QString log, QObject* paren
   ps_.setWorkingDirectory(src_);
   ps_.setProcessChannelMode(QProcess::MergedChannels);
   connect(&ps_, &QProcess::finished, this, &BuildMonitor::onPs);
+  // QProcess resolves the program with *our* PATH, not the child env, so use
+  // an absolute path to depot_tools' siso wrapper.
+  siso_ = QFileInfo(src_ + "/../depot_tools/siso").absoluteFilePath();
+  connect(&ps_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+    state_ = "error";
+    lastError_ = "Can't run " + siso_ + ": " + ps_.errorString();
+    emit changed();
+  });
   connect(&timer_, &QTimer::timeout, this, &BuildMonitor::poll);
   timer_.start(5000);
   poll();
@@ -25,7 +34,8 @@ int BuildMonitor::etaSeconds() const {
 
 void BuildMonitor::poll() {
   if (ps_.state() == QProcess::NotRunning)
-    ps_.start("siso", {"ps", "-C", out_});
+    ps_.start(siso_, {"ps", "-n", "4", "-C", out_});
+  emit changed();  // keep elapsed time ticking
 }
 
 void BuildMonitor::onPs() {
@@ -56,7 +66,8 @@ void BuildMonitor::onPs() {
   bool header = false;
   for (const QString& l : text.split('\n')) {
     if (l.contains("DURATION")) { header = true; continue; }
-    if (!header || l.trimmed().isEmpty()) continue;
+    static const QRegularExpression stepLine(R"(^\s*\d+(\.\d+)?(ms|s|m|h)\s)");
+    if (!header || !stepLine.match(l).hasMatch()) continue;  // skip summary lines
     QString d = l.trimmed().section(QRegularExpression("\\s+"), 2);
     d.remove(QRegularExpression(R"(\(//build/toolchain/[^)]*\))"));
     actions_ << d.left(110);

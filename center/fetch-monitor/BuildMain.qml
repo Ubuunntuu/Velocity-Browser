@@ -25,7 +25,7 @@ ApplicationWindow {
     }
     function stateColor() {
         return build.state === "finished" ? "#5fd38d" : build.state === "failed" ? "#ff6b7d"
-             : build.state === "running" ? win.blue : win.muted
+             : build.state === "running" ? win.blue : build.state === "error" ? "#ffb35c" : win.muted
     }
 
     ColumnLayout {
@@ -41,7 +41,7 @@ ApplicationWindow {
                 color: Qt.rgba(win.stateColor().r, win.stateColor().g, win.stateColor().b, 0.15)
                 Label {
                     id: badge; anchors.centerIn: parent; font.pixelSize: 11; color: win.stateColor()
-                    text: ({ running: "Compiling", finished: "Build succeeded", failed: "Build failed", idle: "No build running" })[build.state]
+                    text: ({ running: "Compiling", finished: "Build succeeded", failed: "Build failed", idle: "No build running", error: "Monitor error" })[build.state]
                 }
             }
         }
@@ -115,12 +115,12 @@ ApplicationWindow {
 
         Column {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 3; clip: true
-            Label { text: build.state === "failed" ? "First error" : "Working on"; color: win.muted; font.pixelSize: 10 }
+            Label { text: build.state === "failed" ? "First error" : build.state === "error" ? "Problem" : "Working on"; color: win.muted; font.pixelSize: 10 }
             Repeater {
-                model: build.state === "failed" ? [build.lastError] : build.actions
+                model: (build.state === "failed" || build.state === "error") ? [build.lastError] : build.actions
                 Label {
                     width: parent.width; text: modelData; elide: Text.ElideMiddle
-                    color: build.state === "failed" ? "#ff9ba8" : win.muted
+                    color: (build.state === "failed" || build.state === "error") ? "#ff9ba8" : win.muted
                     font.family: "monospace"; font.pixelSize: 11
                 }
             }

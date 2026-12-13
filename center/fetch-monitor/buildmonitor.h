@@ -15,7 +15,7 @@ class BuildMonitor : public QObject {
   Q_PROPERTY(int etaSeconds READ etaSeconds NOTIFY changed)
   Q_PROPERTY(qint64 elapsedSeconds READ elapsedSeconds NOTIFY changed)
   Q_PROPERTY(QStringList actions READ actions NOTIFY changed)
-  Q_PROPERTY(QString state READ state NOTIFY changed)  // running|finished|failed|idle
+  Q_PROPERTY(QString state READ state NOTIFY changed)  // running|finished|failed|idle|error
   Q_PROPERTY(QString lastError READ lastError NOTIFY changed)
   Q_PROPERTY(QVariantList history READ history NOTIFY changed)
 
@@ -39,7 +39,7 @@ class BuildMonitor : public QObject {
   void onPs();
   void checkLog();
 
-  QString src_, out_, log_;
+  QString src_, out_, log_, siso_;
   QTimer timer_;
   QProcess ps_;
   QElapsedTimer clock_, sample_;
