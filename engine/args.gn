@@ -6,10 +6,8 @@ symbol_level = 1
 blink_symbol_level = 0
 v8_symbol_level = 0
 dcheck_always_on = true
-enable_nacl = false
-# Not needed until later phases; re-enable when PDF viewing/printing land.
-enable_pdf = false
-enable_printing = false
+# enable_pdf/enable_printing=false are rejected by //chrome build asserts,
+# and we only build //velocity targets, so they saved little anyway.
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 use_ozone = true
