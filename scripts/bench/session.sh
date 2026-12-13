@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs inside a hidden kwin_wayland --virtual session (see ../bench.sh).
-# Prints: <ms from launch to first paint> <total_uss_mb> <total_pss_mb> <process_count>
-# USS = pages private to these processes (not skewed by other programs that
-# map the same libraries); PSS also counts a share of shared pages.
+# Prints: <ms from launch to first paint> <private_dirty_mb> <total_pss_mb> <process_count>
+# Private dirty = memory the browser itself wrote; stable regardless of other
+# programs. PSS also counts a share of library pages, so it shifts whenever
+# another process maps the same .so files.
 set -u
 BIN="$1"; URL="$2"; PROFILE="$3"; LOG="$4"
 start_ms=$(date +%s%3N)
@@ -24,11 +25,13 @@ descendants() {  # all processes under $1, including $1
 pss_kb=0; uss_kb=0; n=0
 for p in $(descendants "$pid"); do
   v=$(awk '/^Pss:/{print $2}' /proc/"$p"/smaps_rollup 2>/dev/null)
-  u=$(awk '/^Private_(Clean|Dirty):/{s+=$2} END{print s}' /proc/"$p"/smaps_rollup 2>/dev/null)
+  # Private_Dirty: memory this browser wrote itself (heaps, buffers). Unlike
+  # USS/PSS it does not change when other programs map the same libraries.
+  u=$(awk '/^Private_Dirty:/{s+=$2} END{print s}' /proc/"$p"/smaps_rollup 2>/dev/null)
   [[ -n "$v" ]] && { pss_kb=$((pss_kb + v)); uss_kb=$((uss_kb + ${u:-0})); n=$((n + 1)); }
   if [[ -n "${BENCH_DETAIL:-}" && -n "$v" ]]; then  # per-process breakdown
     type=$(tr '\0' '\n' < /proc/"$p"/cmdline | grep -oE -- '--type=[a-z-]+' | head -1)
-    echo "detail $(( ${u:-0} / 1024 )) MB USS  $((v / 1024)) MB PSS  ${type:---type=browser}"
+    echo "detail $(( ${u:-0} / 1024 )) MB private-dirty  $((v / 1024)) MB PSS  ${type:---type=browser}"
   fi
 done
 paint_ms=$(grep -oE "unix_ms=[0-9]+" "$LOG" | grep -oE "[0-9]+" | head -1)

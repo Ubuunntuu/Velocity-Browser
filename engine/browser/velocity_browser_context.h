@@ -11,6 +11,8 @@ namespace os_crypt_async { class OSCryptAsync; }
 
 namespace velocity {
 
+class VelocityDownloadManagerDelegate;
+
 // One profile. off_the_record=true gives a private profile whose storage is
 // in-memory only and isolated from the regular profile.
 class VelocityBrowserContext : public content::BrowserContext {
@@ -59,6 +61,7 @@ class VelocityBrowserContext : public content::BrowserContext {
   bool off_the_record_;
   std::unique_ptr<history::HistoryService> history_;
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
+  std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;
 };
 
 }  // namespace velocity

@@ -1,0 +1,46 @@
+#include "velocity/browser/velocity_icons.h"
+
+#include <array>
+
+namespace velocity::icons {
+
+namespace {
+
+using gfx::CANVAS_DIMENSIONS;
+using gfx::CLOSE;
+using gfx::LINE_TO;
+using gfx::MOVE_TO;
+using gfx::PathElement;
+using gfx::STROKE;
+
+// Five-point star on a 24 px grid, outer radius 9.4, inner 4.1, centred at
+// (12, 12.9). Outline and solid share the exact path, so toggling a bookmark
+// only fills the shape in.
+#define VELOCITY_STAR_PATH                                                  \
+  MOVE_TO, 12.0f, 3.5f, LINE_TO, 14.41f, 9.58f, LINE_TO, 20.94f, 10.0f,     \
+      LINE_TO, 15.9f, 14.17f, LINE_TO, 17.53f, 20.5f, LINE_TO, 12.0f, 17.0f, \
+      LINE_TO, 6.47f, 20.5f, LINE_TO, 8.1f, 14.17f, LINE_TO, 3.06f, 10.0f,  \
+      LINE_TO, 9.59f, 9.58f, CLOSE
+
+constexpr PathElement kStarOutlinePath[] = {CANVAS_DIMENSIONS, 24, STROKE,
+                                            1.6f, VELOCITY_STAR_PATH};
+// Fill plus the same 1.6 px outline: a stroke extends half its width outside
+// the path, so without it the solid star would look smaller than the outline.
+constexpr PathElement kStarSolidPath[] = {
+    CANVAS_DIMENSIONS, 24,    VELOCITY_STAR_PATH, gfx::NEW_PATH, STROKE,
+    1.6f,              VELOCITY_STAR_PATH};
+#undef VELOCITY_STAR_PATH
+
+constexpr gfx::VectorIconRep kStarOutlineRep[] = {{kStarOutlinePath}};
+constexpr gfx::VectorIconRep kStarSolidRep[] = {{kStarSolidPath}};
+
+}  // namespace
+
+const gfx::VectorIcon kStarOutline(kStarOutlineRep,
+                                   std::size(kStarOutlineRep),
+                                   "velocity_star_outline");
+const gfx::VectorIcon kStarSolid(kStarSolidRep,
+                                 std::size(kStarSolidRep),
+                                 "velocity_star_solid");
+
+}  // namespace velocity::icons

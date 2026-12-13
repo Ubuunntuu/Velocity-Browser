@@ -20,10 +20,15 @@ BENCH_DETAIL=1 scripts/bench.sh 1      # per-process memory breakdown
   earlier than the launch.)
 - **Memory** is sampled 3 s after first paint, summed over the whole
   process tree:
-  - **USS** (private pages) is the primary number.
-  - **PSS** is also reported, but it shares library pages with any other
-    program mapping the same `.so` files. With a second VELOCITY open, PSS
+  - **Private dirty** (memory the browser wrote itself: heaps, buffers) is
+    the primary number. It is the only one that doesn't move when other
+    programs run.
+  - **PSS** is also reported, but it splits library pages with any other
+    process mapping the same `.so` files: with a second VELOCITY open, PSS
     dropped from 436 MB to 317 MB without any code change.
+  - **USS** (all private pages) was used briefly and dropped for the same
+    reason: library file pages count as "private" only while no other
+    process maps them (200 MB vs 115 MB for the same build).
 - The first run is a discarded warm-up; the median of the rest is reported.
 
 ## Results
@@ -32,21 +37,19 @@ Hardware: Intel Core i3-10100 (4 cores / 8 threads, 3.6 GHz), 31 GB RAM, RTX 307
 Wayland. Build: `out/Velocity` = component build, `is_debug=false`,
 `dcheck_always_on=true` (a **developer** build, not a release build).
 
-| Date | Change | First paint (median) | USS | PSS | Processes |
-|---|---|---|---|---|---|
-| 2026-12-13 | Phase 2 bookmarks (5b2c6c2) | 1472 ms¹ | 198 MB | 437 MB | 8 |
-| 2026-12-13 | UI cleanup: dark chrome, vector icons, in-place tab updates | 1466 ms | 197 MB | 436 MB | 8 |
+| Date | Build | First paint (median) | Private dirty | Processes |
+|---|---|---|---|---|
+| 2026-12-13 | UI pass (8c6728e) | 1508 ms | 112 MB | 8 |
+| 2026-12-13 | + downloads, downloads bubble, tab close animation | 1461 ms | 112 MB | 8 |
 
-¹ Measured before the USS metric existed; USS/PSS for this row were measured
-afterwards by rebuilding 5b2c6c2 and sampling both builds at a fixed 15 s
-after launch.
+Both rows measured back to back under identical conditions (a VELOCITY
+window open on the desktop). Run-to-run spread is about ±60 ms.
 
-Per-process (UI cleanup build, USS / PSS): browser 54/90 MB, GPU 50/77 MB,
-renderer (page) 10/49 MB, renderer (spare) 50/98 MB, network service 26/52 MB,
-zygotes 2/65 MB.
+Earlier USS comparison (no other VELOCITY running, sampled 15 s after
+launch): 5b2c6c2 198 MB vs UI pass 197 MB, which also showed no change.
 
-**Conclusion:** the UI cleanup made no measurable difference to startup or
-memory (within run-to-run spread of ~±60 ms).
+**Conclusion:** neither the UI pass nor downloads made a measurable
+difference to startup or memory.
 
 ## Known levers (not yet measured)
 
@@ -55,7 +58,7 @@ memory (within run-to-run spread of ~±60 ms).
   roughly 40–50 ms per process), but DCHECKs and the lack of ThinLTO/PGO
   are not free. Needs a separate `out/Release` (full rebuild) and a
   before/after run here.
-- **Spare renderer** (50 MB private): Chromium pre-starts one renderer so the
+- **Spare renderer**: Chromium pre-starts one renderer so the
   next navigation is faster. Trading that off is a measured decision for
   Phase 3.
 - **Startup tracing:** `--trace-startup` writes no file in this embedder yet,

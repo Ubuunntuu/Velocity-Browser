@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/events/event.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/background.h"
 #include "ui/views/controls/button/image_button.h"
@@ -28,7 +30,8 @@ class TabView : public views::View {
   METADATA_HEADER(TabView, views::View)
 
  public:
-  TabView(TabStripView* strip, size_t index) : strip_(strip), index_(index) {
+  TabView(TabStripView* strip, size_t index, uintptr_t id)
+      : strip_(strip), index_(index), id_(id) {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
         gfx::Insets::TLBR(0, 12, 0, 4), /*between_child_spacing=*/6));
@@ -52,6 +55,8 @@ class TabView : public views::View {
     close_ = AddChildView(std::move(close));
   }
 
+  uintptr_t id() const { return id_; }
+
   void Update(size_t index, const TabInfo& info, bool active) {
     index_ = index;
     std::u16string title = info.title.empty() ? u"New Tab" : info.title;
@@ -69,6 +74,12 @@ class TabView : public views::View {
       title_->SetEnabledColor(active ? style::kText : style::kTextMuted);
       UpdateBackground();
     }
+  }
+
+  // Closing: drop the close button and ignore input while the tab shrinks.
+  void SetClosing() {
+    close_->SetVisible(false);
+    SetCanProcessEventsWithinSubtree(false);
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -102,6 +113,7 @@ class TabView : public views::View {
 
   raw_ptr<TabStripView> strip_;
   size_t index_;
+  const uintptr_t id_;  // the tab this view belongs to, for its whole life
   raw_ptr<views::Throbber> throbber_ = nullptr;
   raw_ptr<views::Label> title_ = nullptr;
   raw_ptr<views::ImageButton> close_ = nullptr;
@@ -147,16 +159,44 @@ TabStripView::TabStripView(TabStripDelegate* delegate) : delegate_(delegate) {
 TabStripView::~TabStripView() = default;
 
 void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
-  // Reuse existing tab views; only add/remove the difference. Title and
-  // loading changes then cost a label update, not a view-tree rebuild.
+  // A single tab that wasn't here before grows in (not the window's first).
+  if (!tabs_.empty() && tabs.size() == tabs_.size() + 1) {
+    for (const TabInfo& t : tabs) {
+      if (IndexOfId(t.id) < 0) {
+        opening_id_ = t.id;
+        open_animation_.Start();  // restarts if one was already growing
+        break;
+      }
+    }
+  }
+  tabs_ = tabs;
+  // Each tab keeps its own view for its whole life (matched by id, not by
+  // position), so per-view state such as "closing" can never leak onto a
+  // different tab. Title/loading changes cost a label update, not a rebuild.
   const size_t old_count = tabs_container_->children().size();
-  for (size_t i = old_count; i > tabs.size(); --i)
-    tabs_container_->RemoveChildViewT(tabs_container_->children()[i - 1]);
-  for (size_t i = tabs_container_->children().size(); i < tabs.size(); ++i)
-    tabs_container_->AddChildView(std::make_unique<TabView>(this, i));
+  std::vector<TabView*> stale;
+  for (views::View* child : tabs_container_->children()) {
+    auto* view = static_cast<TabView*>(child);
+    if (IndexOfId(view->id()) < 0) stale.push_back(view);
+  }
+  for (TabView* view : stale) tabs_container_->RemoveChildViewT(view);
+
   for (size_t i = 0; i < tabs.size(); ++i) {
-    static_cast<TabView*>(tabs_container_->children()[i])
-        ->Update(i, tabs[i], i == active);
+    TabView* view = nullptr;
+    const auto& children = tabs_container_->children();
+    for (size_t j = 0; j < children.size(); ++j) {
+      auto* candidate = static_cast<TabView*>(children[j]);
+      if (candidate->id() == tabs[i].id) {
+        view = candidate;
+        if (j != i) tabs_container_->ReorderChildView(view, i);
+        break;
+      }
+    }
+    if (!view) {
+      view = tabs_container_->AddChildViewAt(
+          std::make_unique<TabView>(this, i, tabs[i].id), i);
+    }
+    view->Update(i, tabs[i], i == active);
   }
   if (old_count != tabs.size()) UpdateTabWidths();
 }
@@ -172,12 +212,30 @@ void TabStripView::UpdateTabWidths() {
   const int available = width() - GetInsets().width() - 16 /*margins*/ -
                         new_tab_button_->GetPreferredSize().width() - 8 -
                         spacing;
-  const int per_tab = width() == 0
-                          ? kMaxTabWidth
-                          : std::clamp(available / static_cast<int>(n),
-                                       kMinTabWidth, kMaxTabWidth);
-  for (views::View* tab : tabs_container_->children()) {
-    tab->SetPreferredSize(gfx::Size(per_tab, kHeight - 6));
+  tab_width_ = width() == 0
+                   ? kMaxTabWidth
+                   : std::clamp(available / static_cast<int>(n), kMinTabWidth,
+                                kMaxTabWidth);
+  ApplyTabWidths();
+}
+
+// Every tab at tab_width_, except one growing in or shrinking out, which gets
+// its animated width (ease-out). Neighbours slide because layout follows.
+void TabStripView::ApplyTabWidths() {
+  const auto& views = tabs_container_->children();
+  for (size_t i = 0; i < views.size(); ++i) {
+    int w = tab_width_;
+    const uintptr_t id = i < tabs_.size() ? tabs_[i].id : 0;
+    if (id && id == closing_id_) {
+      double t = gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT,
+                                            close_animation_.GetCurrentValue());
+      w = static_cast<int>(closing_start_width_ * (1.0 - t));
+    } else if (id && id == opening_id_ && open_animation_.is_animating()) {
+      double t = gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT,
+                                            open_animation_.GetCurrentValue());
+      w = static_cast<int>(tab_width_ * t);
+    }
+    views[i]->SetPreferredSize(gfx::Size(std::max(w, 0), kHeight - 6));
   }
   InvalidateLayout();
 }
@@ -192,12 +250,71 @@ void TabStripView::PostSelect(size_t index) {
 }
 
 void TabStripView::PostClose(size_t index) {
-  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(
-                     [](base::WeakPtr<TabStripView> strip, size_t i) {
-                       if (strip) strip->delegate_->CloseTab(i);
-                     },
-                     weak_factory_.GetWeakPtr(), index));
+  // Nothing is destroyed until the animation ends, so this is safe to call
+  // from inside a tab view's own event handler.
+  AnimateClose(index);
+}
+
+void TabStripView::AnimateClose(size_t index) {
+  if (index >= tabs_.size()) return;
+  uintptr_t id = tabs_[index].id;
+  if (id == closing_id_) return;  // already closing this one
+  if (tabs_.size() == 1 && !close_animation_.is_animating()) {
+    // Last tab: the whole window closes, so don't make it wait for a tab
+    // animation. (No views are destroyed synchronously by this.)
+    delegate_->CloseTab(index);
+    return;
+  }
+  if (close_animation_.is_animating()) {
+    // Another close is in flight. Finishing it removes a tab view, so do it
+    // from a fresh task, never from inside a tab's own click handler.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<TabStripView> strip, uintptr_t id) {
+                         if (!strip) return;
+                         strip->close_animation_.Stop();  // -> FinishClose()
+                         int i = strip->IndexOfId(id);
+                         if (i >= 0) strip->AnimateClose(static_cast<size_t>(i));
+                       },
+                       weak_factory_.GetWeakPtr(), id));
+    return;
+  }
+  views::View* tab = tabs_container_->children()[index];
+  closing_id_ = id;
+  closing_start_width_ = tab->width() > 0 ? tab->width()
+                                          : tab->GetPreferredSize().width();
+  static_cast<TabView*>(tab)->SetClosing();
+  close_animation_.Start();
+}
+
+int TabStripView::IndexOfId(uintptr_t id) const {
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    if (tabs_[i].id == id) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+void TabStripView::AnimationProgressed(const gfx::Animation* animation) {
+  ApplyTabWidths();
+}
+
+void TabStripView::AnimationEnded(const gfx::Animation* animation) {
+  if (animation == &close_animation_) {
+    FinishClose();
+  } else {
+    opening_id_ = 0;
+    ApplyTabWidths();  // settle at full width
+  }
+}
+
+void TabStripView::AnimationCanceled(const gfx::Animation* animation) {
+  AnimationEnded(animation);
+}
+
+void TabStripView::FinishClose() {
+  uintptr_t id = std::exchange(closing_id_, 0);
+  int i = IndexOfId(id);
+  if (i >= 0) delegate_->CloseTab(static_cast<size_t>(i));
 }
 
 BEGIN_METADATA(TabStripView)

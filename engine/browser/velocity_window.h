@@ -7,11 +7,16 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include <set>
+
 #include "components/bookmarks/browser/base_bookmark_model_observer.h"
+#include "components/download/public/common/download_item.h"
+#include "content/public/browser/download_manager.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
+#include "ui/views/view_tracker.h"
 #include "url/gurl.h"
 #include "velocity/browser/tab_strip_view.h"
 
@@ -37,7 +42,9 @@ class VelocityWindow : public content::WebContentsDelegate,
                        public views::TextfieldController,
                        public ui::AcceleratorTarget,
                        public TabStripDelegate,
-                       public bookmarks::BaseBookmarkModelObserver {
+                       public bookmarks::BaseBookmarkModelObserver,
+                       public content::DownloadManager::Observer,
+                       public download::DownloadItem::Observer {
  public:
   static VelocityWindow* Create(content::BrowserContext* ctx, const GURL& url);
   static void CloseAll();
@@ -91,6 +98,15 @@ class VelocityWindow : public content::WebContentsDelegate,
   // bookmarks::BaseBookmarkModelObserver
   void BookmarkModelChanged() override;
 
+  // content::DownloadManager::Observer
+  void OnDownloadCreated(content::DownloadManager* manager,
+                         download::DownloadItem* item) override;
+  void ManagerGoingDown(content::DownloadManager* manager) override;
+
+  // download::DownloadItem::Observer
+  void OnDownloadUpdated(download::DownloadItem* item) override;
+  void OnDownloadDestroyed(download::DownloadItem* item) override;
+
  private:
   explicit VelocityWindow(content::BrowserContext* ctx);
 
@@ -110,6 +126,8 @@ class VelocityWindow : public content::WebContentsDelegate,
   void ShowInternalPage(const char* host);
   void ToggleBookmarkForActiveTab();  // star / Ctrl+D
   void UpdateStar();
+  void UpdateDownloadsButton();
+  void ShowDownloadsBubble();
   bookmarks::BookmarkModel* bookmark_model();
   void OpenURL(const GURL& url, WindowOpenDisposition disposition);
   void RegisterAccelerators();
@@ -127,6 +145,12 @@ class VelocityWindow : public content::WebContentsDelegate,
   raw_ptr<views::View> toolbar_ = nullptr;
   raw_ptr<BookmarkBarView> bookmark_bar_ = nullptr;
   raw_ptr<views::ImageButton> star_ = nullptr;
+  raw_ptr<views::ImageButton> downloads_button_ = nullptr;
+  raw_ptr<content::DownloadManager> download_manager_ = nullptr;
+  std::set<raw_ptr<download::DownloadItem>> observed_downloads_;
+  views::ViewTracker downloads_bubble_;  // set while the bubble is open
+  // Downloads for which the "Keep or discard?" bubble was already shown.
+  std::set<std::string> prompted_dangerous_;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::Textfield> omnibox_ = nullptr;
   raw_ptr<views::ImageButton> back_ = nullptr;

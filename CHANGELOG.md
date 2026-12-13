@@ -32,3 +32,14 @@
 - scripts/bench.sh: startup (launch to first paint) and memory (USS/PSS)
   benchmark in a hidden KWin session; results in PERFORMANCE.md.
 - `--user-data-dir` selects the profile location.
+- Downloads: saved to ~/Downloads (sanitized, never overwritten), executable
+  types wait for Keep/Discard and are never opened automatically, downloads
+  bubble on the toolbar, chrome://downloads (Ctrl+J).
+- Tabs grow in and shrink out (150 ms); tab views are tied to their tab, which
+  fixes the close button vanishing from another tab.
+- Fixed a crash on every shutdown (download delegate outlived by the
+  DownloadManager) that delayed closing by 1–2 s; the window now hides
+  instantly. New scripts/check_shutdown.sh regression check.
+- Own outline/filled star icon (same size in both states).
+- Benchmark memory metric is now private dirty memory (USS/PSS move when
+  other programs map the same libraries).

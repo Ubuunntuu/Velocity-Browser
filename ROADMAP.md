@@ -40,13 +40,18 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - http(s) only (no javascript: bookmarklets); OSCryptAsync key from the desktop keyring (Secret Service) encrypts EncryptedBookmarks2 (v11 verified); 24/24 tests pass
   - ⬜ Chromium default still also writes a plaintext `Bookmarks` copy; encrypted-only is a Phase 5 decision (keyring loss = unreadable bookmarks)
   - ⬜ Folders on the bar, drag-reorder, undo delete
-- ⬜ Downloads · profiles · settings · workspaces · split screen · session recovery
+- ✅ Downloads: ~/Downloads with sanitized unique names (never overwrite), background file work, Keep/Discard for executable types (.sh/.desktop/.AppImage/...), never auto-open; downloads bubble from the toolbar + chrome://downloads (Ctrl+J) — user-confirmed 2026-12-13
+  - Verified end-to-end in a hidden session (zip saved byte-identical; .sh held as .crdownload until Keep); 25/25 tests pass
+  - ⬜ Download list not persisted across restarts · no multiple-automatic-download limiter · blank tab left open after a download-only navigation · undecided dangerous .crdownload left on quit
+- ⬜ Profiles · settings · workspaces · split screen · session recovery
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click
 - ✅ Rounded tabs that update in place, tab loading spinner, larger tab close button; bookmarks bar hides when empty
 - ✅ Fixed: omnibox kept stale/empty text after navigation; hover circles stuck after clicks or when the mouse moved into the page
 - ✅ `scripts/bench.sh`: hidden-KWin startup + memory benchmark — 1.46 s to first paint, ~200 MB private (developer component build; see PERFORMANCE.md)
+- ✅ Tab open/close animations (150 ms ease-out), tabs keep their own views (fixed × vanishing on another tab), own star icon, bubble/row hover rules
+- ✅ Fixed: shutdown crash (download delegate destroyed before DownloadManager shutdown) caused a 1–2 s close delay; window now hides instantly; `scripts/check_shutdown.sh` guards it (~8 ms close-to-exit)
 - ⬜ Release build (no component build/DCHECKs, ThinLTO/PGO) + before/after numbers
 - ⬜ Startup tracing (`--trace-startup` writes no file yet)
 

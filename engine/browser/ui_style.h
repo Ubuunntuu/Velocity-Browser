@@ -8,7 +8,10 @@
 #include "ui/views/controls/button/button.h"
 
 namespace gfx { struct VectorIcon; }
-namespace views { class ImageButton; }
+namespace views {
+class ImageButton;
+class LabelButton;
+}  // namespace views
 
 // One place for VELOCITY's window chrome colors and sizes.
 namespace velocity::style {
@@ -33,6 +36,13 @@ std::unique_ptr<views::ImageButton> MakeIconButton(
     const std::u16string& tooltip,
     int icon_size = kIconSize,
     int button_size = kButtonSize);
+
+// Text button with the same feedback as icon buttons: a gray pill behind
+// the label on hover (brighter while pressed), no ink-drop animation, and no
+// focus steal on click.
+std::unique_ptr<views::LabelButton> MakeTextButton(
+    views::Button::PressedCallback callback,
+    const std::u16string& text);
 
 // Swaps the icon (e.g. outline star -> filled star).
 void SetButtonIcon(views::ImageButton* button,

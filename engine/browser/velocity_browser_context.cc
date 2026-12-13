@@ -7,8 +7,10 @@
 #include "components/history/core/browser/history_database_params.h"
 #include "components/history/core/browser/history_service.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/download_manager.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "velocity/browser/velocity_bookmark_client.h"
+#include "velocity/browser/velocity_download_manager_delegate.h"
 
 namespace velocity {
 
@@ -33,6 +35,14 @@ VelocityBrowserContext::VelocityBrowserContext(
 }
 
 VelocityBrowserContext::~VelocityBrowserContext() {
+  // The DownloadManager belongs to the BrowserContext base class and shuts
+  // down in its destructor, after our members (including the delegate) are
+  // already gone. Disconnect the delegate first so the manager never calls
+  // into freed memory (this crashed every shutdown before).
+  if (download_delegate_) {
+    GetDownloadManager()->SetDelegate(nullptr);
+    download_delegate_.reset();
+  }
   bookmarks_.reset();  // flushes pending writes
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();
@@ -52,7 +62,13 @@ VelocityBrowserContext::CreateZoomLevelDelegate(const base::FilePath&) {
 // DENIES every permission (camera, mic, geolocation, notifications) — never
 // silently grants. Real delegates arrive in Phase 2/4/5 (see ROADMAP.md).
 content::DownloadManagerDelegate*
-VelocityBrowserContext::GetDownloadManagerDelegate() { return nullptr; }
+VelocityBrowserContext::GetDownloadManagerDelegate() {
+  if (!download_delegate_) {
+    download_delegate_ =
+        std::make_unique<VelocityDownloadManagerDelegate>(this);
+  }
+  return download_delegate_.get();
+}
 content::BrowserPluginGuestManager* VelocityBrowserContext::GetGuestManager() {
   return nullptr;
 }

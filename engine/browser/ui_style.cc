@@ -9,6 +9,7 @@
 #include "ui/views/animation/ink_drop.h"
 #include "ui/views/animation/ink_drop_host.h"
 #include "ui/views/controls/button/image_button.h"
+#include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/highlight_path_generator.h"
 
 namespace velocity::style {
@@ -60,6 +61,40 @@ class IconButton : public views::ImageButton {
 BEGIN_METADATA(IconButton)
 END_METADATA
 
+constexpr SkColor kHoverFill = SkColorSetARGB(0x1f, 0xff, 0xff, 0xff);
+constexpr SkColor kPressedFill = SkColorSetARGB(0x33, 0xff, 0xff, 0xff);
+
+// Label button whose hover/pressed feedback is a pill background set from the
+// button state, exactly like IconButton.
+class TextButton : public views::LabelButton {
+  METADATA_HEADER(TextButton, views::LabelButton)
+
+ public:
+  TextButton(PressedCallback callback, const std::u16string& text)
+      : views::LabelButton(std::move(callback), text) {}
+
+ protected:
+  void StateChanged(ButtonState old_state) override {
+    views::LabelButton::StateChanged(old_state);
+    // Pill: corner radius = half the height (recomputed on each change so it
+    // stays a pill at any size).
+    const float radius = height() / 2.0f;
+    switch (GetState()) {
+      case STATE_HOVERED:
+        SetBackground(views::CreateRoundedRectBackground(kHoverFill, radius));
+        break;
+      case STATE_PRESSED:
+        SetBackground(views::CreateRoundedRectBackground(kPressedFill, radius));
+        break;
+      default:
+        SetBackground(nullptr);
+    }
+  }
+};
+
+BEGIN_METADATA(TextButton)
+END_METADATA
+
 }  // namespace
 
 std::unique_ptr<views::ImageButton> MakeIconButton(
@@ -83,6 +118,18 @@ std::unique_ptr<views::ImageButton> MakeIconButton(
   // onto the button (clicking Reload should not pull focus out of the page).
   // Every action also has a keyboard shortcut; screen readers can still
   // focus the buttons.
+  button->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
+  return button;
+}
+
+std::unique_ptr<views::LabelButton> MakeTextButton(
+    views::Button::PressedCallback callback,
+    const std::u16string& text) {
+  auto button = std::make_unique<TextButton>(std::move(callback), text);
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(5, 12)));
+  button->SetEnabledTextColors(kText);
+  views::InkDrop::Get(button.get())
+      ->SetMode(views::InkDropHost::InkDropMode::OFF);
   button->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
   return button;
 }

@@ -9,6 +9,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_util.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/keyboard_event_processing_result.h"
@@ -33,13 +34,16 @@
 #include "ui/views/view_class_properties.h"
 #include "content/public/browser/page_navigator.h"
 #include "velocity/browser/bookmark_bar_view.h"
+#include "velocity/browser/downloads_bubble.h"
 #include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
+#include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/ui_style.h"
+#include "velocity/browser/velocity_icons.h"
 #include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
@@ -49,6 +53,7 @@ namespace {
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
+  kShowDownloads,
   kReload, kBack, kForward,
 };
 
@@ -86,6 +91,7 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_O, kCtrlShift, Command::kShowBookmarks},
     {ui::VKEY_D, kCtrl, Command::kToggleBookmark},
     {ui::VKEY_B, kCtrlShift, Command::kToggleBookmarkBar},
+    {ui::VKEY_J, kCtrl, Command::kShowDownloads},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -236,7 +242,15 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
             if (w) w->ToggleBookmarkForActiveTab();
           },
           weak),
-      vector_icons::kStarOldIcon, u"Bookmark this page (Ctrl+D)"));
+      icons::kStarOutline, u"Bookmark this page (Ctrl+D)"));
+  downloads_button_ = toolbar->AddChildView(style::MakeIconButton(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) w->ShowDownloadsBubble();
+          },
+          weak),
+      vector_icons::kDownloadIcon, u"Downloads (Ctrl+J)"));
+  downloads_button_->SetVisible(false);  // appears with the first download
   toolbar_ = root->AddChildView(std::move(toolbar));
 
   bookmark_bar_ = root->AddChildView(std::make_unique<BookmarkBarView>(
@@ -248,6 +262,17 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak)));
   if (bookmark_model()) bookmark_model()->AddObserver(this);
+  download_manager_ = browser_context_->GetDownloadManager();
+  download_manager_->AddObserver(this);
+  {  // downloads that started before this window existed
+    content::DownloadManager::DownloadVector existing;
+    download_manager_->GetAllDownloads(&existing);
+    for (download::DownloadItem* item : existing) {
+      item->AddObserver(this);
+      observed_downloads_.insert(item);
+    }
+    UpdateDownloadsButton();
+  }
 
   web_view_ = root->AddChildView(
       std::make_unique<views::WebView>(browser_context_));
@@ -257,6 +282,10 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
 VelocityWindow::~VelocityWindow() {
   weak_factory_.InvalidateWeakPtrs();
   if (bookmark_model()) bookmark_model()->RemoveObserver(this);
+  for (download::DownloadItem* item : observed_downloads_)
+    item->RemoveObserver(this);
+  observed_downloads_.clear();
+  if (download_manager_) download_manager_->RemoveObserver(this);
   std::erase(Windows(), this);
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
@@ -266,6 +295,7 @@ VelocityWindow::~VelocityWindow() {
   toolbar_ = nullptr;
   bookmark_bar_ = nullptr;
   star_ = nullptr;
+  downloads_button_ = nullptr;
   omnibox_ = nullptr;
   back_ = nullptr;
   forward_ = nullptr;
@@ -330,6 +360,7 @@ void VelocityWindow::SelectTab(size_t index) {
 void VelocityWindow::CloseTab(size_t index) {
   if (index >= tabs_.size()) return;
   if (tabs_.size() == 1) {  // last tab closes the window
+    widget_->Hide();  // gone from screen now; teardown continues unseen
     widget_->Close();
     return;
   }
@@ -386,12 +417,96 @@ void VelocityWindow::UpdateStar() {
   const bool on = can && model->IsBookmarked(url);
   style::SetButtonEnabled(star_, can);
   if (on) {
-    style::SetButtonIcon(star_, vector_icons::kStarFilledIcon, style::kAccent);
+    style::SetButtonIcon(star_, icons::kStarSolid, style::kAccent);
   } else {
-    style::SetButtonIcon(star_, vector_icons::kStarOldIcon);
+    style::SetButtonIcon(star_, icons::kStarOutline);
   }
   star_->SetTooltipText(on ? u"Remove bookmark (Ctrl+D)"
                            : u"Bookmark this page (Ctrl+D)");
+}
+
+void VelocityWindow::OnDownloadCreated(content::DownloadManager* manager,
+                                       download::DownloadItem* item) {
+  item->AddObserver(this);
+  observed_downloads_.insert(item);
+  UpdateDownloadsButton();
+  // New download: drop the bubble down from the button (active window only).
+  if (widget_ && widget_->IsActive() && !item->IsTemporary() &&
+      !item->IsTransient()) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<VelocityWindow> w) {
+                         if (w) w->ShowDownloadsBubble();
+                       },
+                       weak_factory_.GetWeakPtr()));
+  }
+}
+
+void VelocityWindow::ShowDownloadsBubble() {
+  if (!downloads_button_ || !download_manager_) return;
+  downloads_button_->SetVisible(true);
+  toolbar_->InvalidateLayout();
+  velocity::ShowDownloadsBubble(
+      downloads_button_, download_manager_,
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) w->ShowInternalPage(kDownloadsHost);
+          },
+          weak_factory_.GetWeakPtr()),
+      &downloads_bubble_);
+}
+
+void VelocityWindow::ManagerGoingDown(content::DownloadManager* manager) {
+  for (download::DownloadItem* item : observed_downloads_)
+    item->RemoveObserver(this);
+  observed_downloads_.clear();
+  manager->RemoveObserver(this);
+  download_manager_ = nullptr;
+}
+
+void VelocityWindow::OnDownloadUpdated(download::DownloadItem* item) {
+  // A file type that can run code is waiting for Keep/Discard: make sure the
+  // user sees the question (once per download, in the active window only).
+  RefreshDownloadsBubble(&downloads_bubble_);
+  if (item->IsDangerous() &&
+      item->GetState() == download::DownloadItem::IN_PROGRESS &&
+      widget_ && widget_->IsActive() &&
+      prompted_dangerous_.insert(item->GetGuid()).second) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<VelocityWindow> w) {
+                         if (w) w->ShowDownloadsBubble();
+                       },
+                       weak_factory_.GetWeakPtr()));
+  }
+  UpdateDownloadsButton();
+}
+
+void VelocityWindow::OnDownloadDestroyed(download::DownloadItem* item) {
+  item->RemoveObserver(this);
+  observed_downloads_.erase(item);
+  RefreshDownloadsBubble(&downloads_bubble_);
+  UpdateDownloadsButton();
+}
+
+void VelocityWindow::UpdateDownloadsButton() {
+  if (!downloads_button_) return;
+  size_t active = 0;
+  for (download::DownloadItem* item : observed_downloads_) {
+    if (item->GetState() == download::DownloadItem::IN_PROGRESS) ++active;
+  }
+  const bool any = !observed_downloads_.empty();
+  if (downloads_button_->GetVisible() != any) {
+    downloads_button_->SetVisible(any);
+    toolbar_->InvalidateLayout();
+  }
+  style::SetButtonIcon(downloads_button_, vector_icons::kDownloadIcon,
+                       active ? style::kAccent : style::kIcon);
+  downloads_button_->SetTooltipText(
+      active == 0 ? u"Downloads (Ctrl+J)"
+                  : base::UTF8ToUTF16(base::NumberToString(active)) +
+                        (active == 1 ? u" download in progress (Ctrl+J)"
+                                     : u" downloads in progress (Ctrl+J)"));
 }
 
 void VelocityWindow::BookmarkModelChanged() {
@@ -450,7 +565,8 @@ void VelocityWindow::UpdateTabStrip() {
     std::u16string title = wc->GetTitle();
     const GURL& url = wc->GetVisibleURL();
     if (url.is_empty() || url.IsAboutBlank()) title.clear();  // "New Tab"
-    infos.push_back({title, wc->IsLoading()});
+    infos.push_back({title, wc->IsLoading(),
+                     reinterpret_cast<uintptr_t>(wc.get())});
   }
   tab_strip_->SetTabs(infos, active_index_);
 }
@@ -479,7 +595,7 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 w->NewTab();
                 break;
               case Command::kCloseTab:
-                w->CloseTab(w->active_index_);
+                w->tab_strip_->AnimateClose(w->active_index_);
                 break;
               case Command::kNextTab:
               case Command::kPrevTab:
@@ -495,6 +611,9 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 break;
               case Command::kShowBookmarks:
                 w->ShowInternalPage(kBookmarksHost);
+                break;
+              case Command::kShowDownloads:
+                w->ShowInternalPage(kDownloadsHost);
                 break;
               case Command::kToggleBookmark:
                 w->ToggleBookmarkForActiveTab();
@@ -664,6 +783,9 @@ void VelocityWindow::ContentsChanged(views::Textfield* sender,
 }
 
 void VelocityWindow::OnWindowClosing() {
+  // Take the window off screen immediately (title-bar ×, Alt+F4, last tab);
+  // tearing down tabs and shutting down then happens out of sight.
+  if (widget_) widget_->Hide();
   // Native window is going away; delete ourselves once the stack unwinds.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(

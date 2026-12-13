@@ -3,7 +3,7 @@
 # session (nothing appears on screen) with a throwaway profile each run.
 #   scripts/bench.sh [runs] [url]
 # Reports median time from launch to the first tab's first paint,
-# and median private memory (USS) and PSS of the whole process tree.
+# and median private dirty memory and PSS of the whole process tree.
 # Set BENCH_DETAIL=1 for a per-process breakdown.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,11 +31,11 @@ for i in $(seq 0 "$RUNS"); do
   line=$(tail -1 "$OUT/result$i" 2>/dev/null || echo "NA 0 0 0")
   [[ -n "${BENCH_DETAIL:-}" ]] && grep '^detail' "$OUT/result$i" | sed 's/^detail/    /' || true
   read -r ms uss pss n <<<"$line"
-  printf '  run %d: first paint %s ms, %s MB private (USS), %s MB PSS, %s processes\n' \
+  printf '  run %d: first paint %s ms, %s MB private dirty, %s MB PSS, %s processes\n' \
     "$i" "$ms" "$uss" "$pss" "$n"
   (( i == 0 )) && continue
   [[ "$ms" =~ ^[0-9]+$ ]] && ms_list+=("$ms") && uss_list+=("$uss") && pss_list+=("$pss")
 done
 median() { printf '%s\n' "$@" | sort -n | awk '{a[NR]=$1} END{print (NR%2)?a[(NR+1)/2]:int((a[NR/2]+a[NR/2+1])/2)}'; }
 echo "median first paint: $(median "${ms_list[@]}") ms"
-echo "median memory:      $(median "${uss_list[@]}") MB private (USS), $(median "${pss_list[@]}") MB PSS"
+echo "median memory:      $(median "${uss_list[@]}") MB private dirty, $(median "${pss_list[@]}") MB PSS"

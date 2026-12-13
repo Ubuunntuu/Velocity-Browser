@@ -1,0 +1,170 @@
+#include "velocity/browser/velocity_download_manager_delegate.h"
+
+#include <string>
+#include <string_view>
+
+#include "base/base_paths.h"
+#include "base/containers/fixed_flat_set.h"
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/path_service.h"
+#include "base/process/launch.h"
+#include "base/strings/string_util.h"
+#include "base/task/thread_pool.h"
+#include "components/download/public/common/download_item.h"
+#include "components/download/public/common/download_target_info.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_thread.h"
+#include "content/public/browser/download_manager.h"
+#include "net/base/filename_util.h"
+
+namespace velocity {
+
+namespace {
+
+constexpr auto kDangerousExtensions = base::MakeFixedFlatSet<std::string_view>({
+    // Scripts and launchers that a desktop or shell may execute.
+    "sh", "bash", "zsh", "csh", "ksh", "fish", "command", "desktop", "run",
+    "bin", "appimage", "py", "pyc", "pl", "rb", "jar", "elf", "out", "so",
+    // Packages that install software.
+    "deb", "rpm", "flatpak", "flatpakref", "snap", "apk",
+    // Windows executables (run under Wine/Proton).
+    "exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "lnk",
+});
+
+struct TargetRequest {
+  GURL url;
+  std::string content_disposition;
+  std::string suggested_name;
+  std::string mime_type;
+  base::FilePath directory;
+};
+
+// Runs on a MayBlock thread-pool sequence: name generation + uniqueness check.
+base::FilePath ChooseTargetPath(const TargetRequest& request) {
+  base::FilePath name = SafeDownloadFileName(net::GenerateFileName(
+      request.url, request.content_disposition, /*referrer_charset=*/"",
+      request.suggested_name, request.mime_type, "download"));
+  if (!base::CreateDirectory(request.directory)) return base::FilePath();
+  // Never overwrite: "file (1).zip", "file (2).zip", ...
+  return base::GetUniquePath(request.directory.Append(name));
+}
+
+// Hands a file or folder to the desktop (default app / file manager). Runs
+// off the UI thread: fork+exec can block. The path is passed as one argv
+// entry (no shell), and is always absolute, so it cannot be read as an option.
+void RunXdgOpen(const base::FilePath& path) {
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(
+          [](const base::FilePath& p) {
+            if (!p.IsAbsolute()) return;
+            base::LaunchProcess({"xdg-open", p.value()}, base::LaunchOptions());
+          },
+          path));
+}
+
+}  // namespace
+
+bool IsDangerousDownloadType(const base::FilePath& path) {
+  std::string ext = base::ToLowerASCII(path.FinalExtension());
+  if (!ext.empty() && ext[0] == '.') ext.erase(0, 1);
+  return kDangerousExtensions.contains(ext);
+}
+
+base::FilePath SafeDownloadFileName(const base::FilePath& generated) {
+  std::string name = generated.BaseName().value();
+  // Strip leading dots/spaces: no hidden files, no "." or "..".
+  size_t start = name.find_first_not_of(". ");
+  name = start == std::string::npos ? std::string() : name.substr(start);
+  if (name.empty()) name = "download";
+  return base::FilePath(name);
+}
+
+VelocityDownloadManagerDelegate::VelocityDownloadManagerDelegate(
+    content::BrowserContext* context)
+    : context_(context) {}
+
+VelocityDownloadManagerDelegate::~VelocityDownloadManagerDelegate() = default;
+
+// static
+base::FilePath VelocityDownloadManagerDelegate::DownloadsDirectory() {
+  base::FilePath home;
+  base::PathService::Get(base::DIR_HOME, &home);
+  return home.Append("Downloads");
+}
+
+void VelocityDownloadManagerDelegate::Shutdown() {
+  weak_factory_.InvalidateWeakPtrs();
+}
+
+void VelocityDownloadManagerDelegate::GetNextId(
+    content::DownloadIdCallback callback) {
+  std::move(callback).Run(next_id_++);
+}
+
+bool VelocityDownloadManagerDelegate::DetermineDownloadTarget(
+    download::DownloadItem* item,
+    download::DownloadTargetCallback* callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!item->GetForcedFilePath().empty()) {  // e.g. save-page; path is ours
+    download::DownloadTargetInfo info;
+    info.target_path = item->GetForcedFilePath();
+    info.intermediate_path = item->GetForcedFilePath();
+    std::move(*callback).Run(std::move(info));
+    return true;
+  }
+  TargetRequest request{item->GetURL(), item->GetContentDisposition(),
+                        item->GetSuggestedFilename(), item->GetMimeType(),
+                        DownloadsDirectory()};
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+      base::BindOnce(&ChooseTargetPath, std::move(request)),
+      base::BindOnce(&VelocityDownloadManagerDelegate::OnTargetPathChosen,
+                     weak_factory_.GetWeakPtr(), item->GetId(),
+                     std::move(*callback)));
+  return true;
+}
+
+void VelocityDownloadManagerDelegate::OnTargetPathChosen(
+    uint32_t download_id,
+    download::DownloadTargetCallback callback,
+    const base::FilePath& target) {
+  download::DownloadTargetInfo info;  // empty target_path = cancel
+  if (!target.empty()) {
+    info.target_path = target;
+    // Bytes land in "<name>.crdownload" and are renamed only when complete
+    // (and, for dangerous types, only after the user clicks Keep).
+    info.intermediate_path = target.AddExtension(FILE_PATH_LITERAL("crdownload"));
+    if (IsDangerousDownloadType(target)) {
+      info.danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;
+    }
+  }
+  std::move(callback).Run(std::move(info));
+}
+
+bool VelocityDownloadManagerDelegate::ShouldOpenDownload(
+    download::DownloadItem* item,
+    content::DownloadOpenDelayedCallback callback) {
+  return true;  // no scanners to wait for
+}
+
+void VelocityDownloadManagerDelegate::OpenDownload(
+    download::DownloadItem* item) {
+  // Only finished, non-executable files; xdg-open picks the user's default
+  // app for the type.
+  if (item->GetState() != download::DownloadItem::COMPLETE ||
+      IsDangerousDownloadType(item->GetTargetFilePath())) {
+    return;
+  }
+  RunXdgOpen(item->GetTargetFilePath());
+}
+
+void VelocityDownloadManagerDelegate::ShowDownloadInShell(
+    download::DownloadItem* item) {
+  RunXdgOpen(item->GetTargetFilePath().DirName());
+}
+
+}  // namespace velocity
