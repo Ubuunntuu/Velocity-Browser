@@ -26,7 +26,10 @@
 #include "ui/views/widget/widget.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget_delegate.h"
+#include "content/public/common/url_constants.h"
+#include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/tab_logic.h"
+#include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
 
@@ -36,6 +39,7 @@ constexpr SkColor kPanel = SkColorSetRGB(0x1e, 0x20, 0x28);
 
 enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
+  kShowHistory,
   kReload, kBack, kForward,
 };
 
@@ -69,6 +73,7 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_9, kCtrl, Command::kSelectTab, 9},
     {ui::VKEY_L, kCtrl, Command::kFocusOmnibox},
     {ui::VKEY_F6, 0, Command::kFocusOmnibox},
+    {ui::VKEY_H, kCtrl, Command::kShowHistory},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -97,7 +102,8 @@ GURL OmniboxTextToURL(const std::string& raw) {
   if (text.empty()) return GURL();
   GURL direct(text);
   if (direct.is_valid() && direct.has_scheme() &&
-      (direct.SchemeIsHTTPOrHTTPS() || direct.SchemeIs("about"))) {
+      (direct.SchemeIsHTTPOrHTTPS() || direct.SchemeIs("about") ||
+       direct.SchemeIs(content::kChromeUIScheme))) {
     return direct;
   }
   bool has_space = text.find(' ') != std::string::npos;
@@ -257,6 +263,7 @@ content::WebContents* VelocityWindow::AddTab(
     bool foreground) {
   index = std::min(index, tabs_.size());
   contents->SetDelegate(this);
+  HistoryTabHelper::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if (foreground || tabs_.size() == 1) {
@@ -304,6 +311,22 @@ void VelocityWindow::CloseTab(size_t index) {
 
 void VelocityWindow::NewTab() {
   AddTab(NewContents(), tabs_.size(), /*foreground=*/true);
+}
+
+void VelocityWindow::ShowHistory() {
+  const GURL history_url(std::string(content::kChromeUIScheme) + "://" +
+                         kHistoryHost + "/");
+  for (size_t i = 0; i < tabs_.size(); ++i) {  // reuse an open history tab
+    const GURL& url = tabs_[i]->GetVisibleURL();
+    if (url.SchemeIs(content::kChromeUIScheme) && url.host() == kHistoryHost) {
+      SelectTab(i);
+      return;
+    }
+  }
+  auto* contents = AddTab(NewContents(), active_index_ + 1, /*foreground=*/true);
+  contents->GetController().LoadURLWithParams(
+      content::NavigationController::LoadURLParams(history_url));
+  web_view_->RequestFocus();
 }
 
 void VelocityWindow::FocusOmnibox() {
@@ -380,6 +403,9 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
               case Command::kSelectTab:
                 if (auto i = TabIndexForNumberKey(arg, w->tabs_.size()))
                   w->SelectTab(*i);
+                break;
+              case Command::kShowHistory:
+                w->ShowHistory();
                 break;
               case Command::kFocusOmnibox:
                 w->FocusOmnibox();

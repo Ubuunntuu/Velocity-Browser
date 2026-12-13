@@ -33,7 +33,10 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Tab index logic unit-tested (14/14 tests pass)
 - ⬜ Reopen closed tab (Ctrl+Shift+T) — with session restore
 - ⬜ Tab drag-reorder · vertical tabs (Phase 7 UI)
-- ⬜ History · bookmarks · downloads · profiles · settings · workspaces · split screen · session recovery
+- ✅ History: //components/history HistoryService (SQLite, off-UI-thread), per-tab recorder, chrome://history (search, delete, clear all, paging), Ctrl+H — user-confirmed 2026-12-13
+  - http(s) only, embedded credentials stripped, strict CSP + Trusted Types on the page, 19/19 tests pass
+- ⬜ History: visited-link coloring, omnibox suggestions, favicons
+- ⬜ Bookmarks · downloads · profiles · settings · workspaces · split screen · session recovery
 
 ## Phase 3–8
 ⬜ Not started — see spec §11.

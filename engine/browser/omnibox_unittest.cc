@@ -21,4 +21,9 @@ TEST(Omnibox, JavascriptSchemeNotExecuted) {
   EXPECT_NE(OmniboxTextToURL("javascript:alert(1)").scheme(), "javascript");
 }
 
+TEST(Omnibox, InternalPagesTypable) {
+  // Typed internal URLs open directly instead of becoming a web search.
+  EXPECT_EQ("chrome", OmniboxTextToURL("chrome://history").scheme());
+}
+
 }  // namespace velocity

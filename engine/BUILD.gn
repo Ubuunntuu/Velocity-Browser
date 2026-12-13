@@ -7,6 +7,8 @@ source_set("velocity_lib") {
   sources = [
     "app/velocity_main_delegate.cc",
     "app/velocity_main_delegate.h",
+    "browser/history_tab_helper.cc",
+    "browser/history_tab_helper.h",
     "browser/tab_logic.cc",
     "browser/tab_logic.h",
     "browser/tab_strip_view.cc",
@@ -21,6 +23,9 @@ source_set("velocity_lib") {
     "browser/velocity_views_delegate.h",
     "browser/velocity_window.cc",
     "browser/velocity_window.h",
+    "browser/webui/history_resources.h",
+    "browser/webui/history_ui.cc",
+    "browser/webui/history_ui.h",
     "common/security_flags.cc",
     "common/security_flags.h",
     "common/velocity_content_client.cc",
@@ -29,12 +34,15 @@ source_set("velocity_lib") {
   deps = [
     "//base",
     "//components/embedder_support:user_agent",
+    "//components/history/content/browser",
+    "//components/history/core/browser",
     "//components/input",
     "//content/public/app",
     "//content/public/browser",
     "//content/public/common",
     "//content/public/renderer",
     "//net",
+    "//services/network/public/mojom",
     "//ui/aura",
     "//ui/base",
     "//ui/content_accelerators",
@@ -62,6 +70,7 @@ executable("velocity") {
 test("velocity_unittests") {
   sources = [
     "browser/omnibox_unittest.cc",
+    "browser/history_tab_helper_unittest.cc",
     "browser/tab_logic_unittest.cc",
     "common/security_flags_unittest.cc",
   ]

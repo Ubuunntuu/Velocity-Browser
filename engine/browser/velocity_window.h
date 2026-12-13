@@ -94,6 +94,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   void UpdateToolbar();
   void UpdateTabStrip();
   void FocusOmnibox();
+  void ShowHistory();  // Ctrl+H
   void RegisterAccelerators();
   void OnWindowClosing();
 

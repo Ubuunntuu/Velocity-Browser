@@ -5,6 +5,8 @@
 #include "base/files/file_path.h"
 #include "content/public/browser/browser_context.h"
 
+namespace history { class HistoryService; }
+
 namespace velocity {
 
 // One profile. off_the_record=true gives a private profile whose storage is
@@ -39,9 +41,14 @@ class VelocityBrowserContext : public content::BrowserContext {
   content::FileSystemAccessPermissionContext*
   GetFileSystemAccessPermissionContext() override;
 
+  // Browsing history (SQLite "History" file in the profile dir). Null for
+  // off-the-record profiles: private browsing never writes history.
+  history::HistoryService* history_service() { return history_.get(); }
+
  private:
   base::FilePath path_;
   bool off_the_record_;
+  std::unique_ptr<history::HistoryService> history_;
 };
 
 }  // namespace velocity

@@ -3,6 +3,7 @@
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/path_service.h"
+#include "content/public/browser/webui_config_map.h"
 #include "ui/display/screen.h"
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
 #include "ui/wm/core/wm_state.h"
@@ -10,6 +11,7 @@
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_views_delegate.h"
 #include "velocity/browser/velocity_window.h"
+#include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
 
@@ -23,6 +25,8 @@ void VelocityBrowserMainParts::ToolkitInitialized() {
 }
 
 int VelocityBrowserMainParts::PreMainMessageLoopRun() {
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<HistoryUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   browser_context_ = std::make_unique<VelocityBrowserContext>(

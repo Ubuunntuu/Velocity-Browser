@@ -15,3 +15,6 @@
 - Tabs: tab strip, new/close/switch, keyboard shortcuts reserved from pages,
   links opening in new tabs next to the opener, popup blocker for
   gesture-less window.open().
+- History: visits recorded via Chromium's HistoryService (http/https only,
+  credentials stripped); chrome://history page with search, delete, clear all
+  and paging under a strict CSP; Ctrl+H; chrome:// URLs typable in the omnibox.
