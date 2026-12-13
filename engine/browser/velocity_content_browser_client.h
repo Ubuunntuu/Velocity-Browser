@@ -10,6 +10,12 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
       bool is_integration_test) override;
   std::string GetUserAgent() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
+  // velocity://<page> <-> internal WebUI page (see velocity_urls.h).
+  void BrowserURLHandlerCreated(content::BrowserURLHandler* handler) override;
+  // Applies the "website appearance" setting (prefers-color-scheme).
+  void OverrideWebPreferences(content::WebContents* web_contents,
+                              content::SiteInstance& main_frame_site,
+                              blink::web_pref::WebPreferences* prefs) override;
 };
 }  // namespace velocity
 #endif

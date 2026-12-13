@@ -12,12 +12,15 @@
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
+#include "components/prefs/pref_service.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_views_delegate.h"
 #include "velocity/browser/velocity_window.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
+#include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
@@ -42,6 +45,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<BookmarksUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<DownloadsUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<SettingsUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   // Encryption key for profile data: the desktop keyring via the freedesktop
@@ -75,7 +80,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   if (!start.is_valid()) start = GURL();
 
   std::optional<SessionState> session;
-  if (SessionStore* store = browser_context_->session_store())
+  SessionStore* store = browser_context_->session_store();
+  if (store && browser_context_->prefs()->GetString(prefs::kStartup) == "restore")
     session = store->Load();
   if (session && !session->windows.empty()) {
     for (size_t i = 0; i < session->windows.size(); ++i) {

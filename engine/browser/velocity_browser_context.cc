@@ -5,6 +5,11 @@
 #include "base/version_info/channel.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/content/browser/history_database_helper.h"
+#include "components/prefs/in_memory_pref_store.h"
+#include "components/prefs/json_pref_store.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service_factory.h"
 #include "components/history/core/browser/history_database_params.h"
 #include "components/history/core/browser/history_service.h"
 #include "content/public/browser/browser_context.h"
@@ -12,6 +17,7 @@
 #include "content/public/browser/zoom_level_delegate.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_download_manager_delegate.h"
 #include "velocity/browser/velocity_window.h"
 
@@ -22,10 +28,23 @@ VelocityBrowserContext::VelocityBrowserContext(
     bool off_the_record,
     os_crypt_async::OSCryptAsync* os_crypt)
     : path_(path), off_the_record_(off_the_record) {
+  // Runs during PreMainMessageLoopRun, before the UI thread forbids blocking:
+  // the profile directory must exist, and the small Preferences file is read
+  // once here. Later writes are batched onto a background sequence.
+  if (!off_the_record_) base::CreateDirectory(path_);
+  {
+    auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+    prefs::RegisterProfilePrefs(registry.get());
+    PrefServiceFactory factory;
+    if (off_the_record_) {
+      factory.set_user_prefs(base::MakeRefCounted<InMemoryPrefStore>());
+    } else {
+      factory.set_user_prefs(
+          base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
+    }
+    prefs_ = factory.Create(registry);
+  }
   if (!off_the_record_) {
-    // Runs during PreMainMessageLoopRun, before the UI thread forbids
-    // blocking; HistoryBackend needs the directory to exist.
-    base::CreateDirectory(path_);
     // All database I/O runs on the history backend sequence, never the UI
     // thread.
     history_ = std::make_unique<history::HistoryService>();
@@ -50,6 +69,7 @@ VelocityBrowserContext::~VelocityBrowserContext() {
     download_delegate_.reset();
   }
   session_store_.reset();  // windows already saved it via FlushAndFreeze()
+  prefs_->CommitPendingWrite();  // settings changed in the last few seconds
   bookmarks_.reset();  // flushes pending writes
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();

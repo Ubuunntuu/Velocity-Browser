@@ -7,7 +7,6 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
-#include "base/strings/escape.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -29,6 +28,7 @@
 #include "ui/views/widget/widget_delegate.h"
 #include "content/public/common/url_constants.h"
 #include "components/bookmarks/browser/bookmark_model.h"
+#include "components/prefs/pref_service.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/view_class_properties.h"
@@ -40,10 +40,12 @@
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
+#include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/ui_style.h"
 #include "velocity/browser/velocity_icons.h"
+#include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
@@ -116,13 +118,15 @@ base::OnceClosure& QuitClosure() {
 }
 }  // namespace
 
-GURL OmniboxTextToURL(const std::string& raw) {
+GURL OmniboxTextToURL(const std::string& raw,
+                      const prefs::SearchEngine& engine) {
   std::string text(base::TrimWhitespaceASCII(raw, base::TRIM_ALL));
   if (text.empty()) return GURL();
   GURL direct(text);
   if (direct.is_valid() && direct.has_scheme() &&
       (direct.SchemeIsHTTPOrHTTPS() || direct.SchemeIs("about") ||
-       direct.SchemeIs(content::kChromeUIScheme))) {
+       direct.SchemeIs(content::kChromeUIScheme) ||
+       direct.SchemeIs(kVelocityScheme))) {
     return direct;
   }
   bool has_space = text.find(' ') != std::string::npos;
@@ -132,8 +136,7 @@ GURL OmniboxTextToURL(const std::string& raw) {
     GURL https("https://" + text);
     if (https.is_valid()) return https;
   }
-  return GURL("https://duckduckgo.com/?q=" +
-              base::EscapeQueryParamValue(text, /*use_plus=*/true));
+  return prefs::SearchURL(engine, text);
 }
 
 // static
@@ -206,6 +209,23 @@ SessionState VelocityWindow::CaptureSession(content::BrowserContext* ctx) {
     state.windows.push_back(std::move(w));
   }
   return state;
+}
+
+PrefService* VelocityWindow::prefs() {
+  return static_cast<VelocityBrowserContext*>(browser_context_.get())->prefs();
+}
+
+void VelocityWindow::OnSearchEngineChanged() {
+  const prefs::SearchEngine& engine =
+      prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine));
+  omnibox_->SetPlaceholderText(u"Search " + std::u16string(engine.name) +
+                               u" or type a URL");
+}
+
+void VelocityWindow::OnWebsiteAppearanceChanged() {
+  // Pages re-read their preferences (ContentBrowserClient::
+  // OverrideWebPreferences) and switch prefers-color-scheme live.
+  for (const auto& tab : tabs_) tab->NotifyPreferencesChanged();
 }
 
 SessionStore* VelocityWindow::session_store() {
@@ -282,7 +302,7 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   omnibox_ = toolbar->AddChildView(std::make_unique<views::Textfield>());
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
-  omnibox_->SetPlaceholderText(u"Search DuckDuckGo or type a URL");
+  // Placeholder names the chosen search engine; set in OnSearchEngineChanged().
   omnibox_->SetProperty(views::kMarginsKey, gfx::Insets::VH(0, 6));
   bar->SetFlexForView(omnibox_, 1);  // omnibox takes the toolbar's spare width
   star_ = toolbar->AddChildView(style::MakeIconButton(
@@ -300,6 +320,13 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           weak),
       vector_icons::kDownloadIcon, u"Downloads (Ctrl+J)"));
   downloads_button_->SetVisible(false);  // appears with the first download
+  toolbar->AddChildView(style::MakeIconButton(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) w->ShowInternalPage(kSettingsHost);
+          },
+          weak),
+      vector_icons::kSettingsIcon, u"Settings"));
   toolbar_ = root->AddChildView(std::move(toolbar));
 
   bookmark_bar_ = root->AddChildView(std::make_unique<BookmarkBarView>(
@@ -311,6 +338,27 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak)));
   if (bookmark_model()) bookmark_model()->AddObserver(this);
+
+  // Settings take effect live in every window.
+  pref_change_registrar_.Init(prefs());
+  pref_change_registrar_.Add(
+      prefs::kSearchEngine,
+      base::BindRepeating(&VelocityWindow::OnSearchEngineChanged,
+                          base::Unretained(this)));
+  pref_change_registrar_.Add(
+      prefs::kWebsiteAppearance,
+      base::BindRepeating(&VelocityWindow::OnWebsiteAppearanceChanged,
+                          base::Unretained(this)));
+  pref_change_registrar_.Add(
+      prefs::kShowBookmarksBar,
+      base::BindRepeating(
+          [](VelocityWindow* w) {
+            w->bookmark_bar_->SetUserVisible(
+                w->prefs()->GetBoolean(prefs::kShowBookmarksBar));
+          },
+          base::Unretained(this)));
+  bookmark_bar_->SetUserVisible(prefs()->GetBoolean(prefs::kShowBookmarksBar));
+  OnSearchEngineChanged();
   download_manager_ = browser_context_->GetDownloadManager();
   download_manager_->AddObserver(this);
   {  // downloads that started before this window existed
@@ -330,6 +378,7 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
 
 VelocityWindow::~VelocityWindow() {
   weak_factory_.InvalidateWeakPtrs();
+  pref_change_registrar_.RemoveAll();
   if (bookmark_model()) bookmark_model()->RemoveObserver(this);
   for (download::DownloadItem* item : observed_downloads_)
     item->RemoveObserver(this);
@@ -447,16 +496,17 @@ void VelocityWindow::NewTab() {
 
 void VelocityWindow::ShowInternalPage(const char* host) {
   for (size_t i = 0; i < tabs_.size(); ++i) {  // reuse an open tab
-    const GURL& url = tabs_[i]->GetVisibleURL();
-    if (url.SchemeIs(content::kChromeUIScheme) && url.host() == host) {
+    const GURL& url = tabs_[i]->GetVisibleURL();  // velocity://... (virtual)
+    if ((url.SchemeIs(kVelocityScheme) ||
+         url.SchemeIs(content::kChromeUIScheme)) &&
+        url.host() == host) {
       SelectTab(i);
       return;
     }
   }
-  const GURL page(std::string(content::kChromeUIScheme) + "://" + host + "/");
   auto* contents = AddTab(NewContents(), active_index_ + 1, /*foreground=*/true);
   contents->GetController().LoadURLWithParams(
-      content::NavigationController::LoadURLParams(page));
+      content::NavigationController::LoadURLParams(VelocityPageURL(host)));
   web_view_->RequestFocus();
 }
 
@@ -593,7 +643,8 @@ void VelocityWindow::FocusOmnibox() {
 }
 
 void VelocityWindow::Navigate(const std::string& text) {
-  GURL url = OmniboxTextToURL(text);
+  GURL url = OmniboxTextToURL(
+      text, prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine)));
   if (!url.is_valid() || !active()) return;
   content::NavigationController::LoadURLParams p(url);
   p.transition_type = ui::PAGE_TRANSITION_TYPED;
@@ -684,8 +735,10 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
               case Command::kToggleBookmark:
                 w->ToggleBookmarkForActiveTab();
                 break;
-              case Command::kToggleBookmarkBar:
-                w->bookmark_bar_->ToggleUserVisible();
+              case Command::kToggleBookmarkBar:  // a setting: persists
+                w->prefs()->SetBoolean(
+                    prefs::kShowBookmarksBar,
+                    !w->prefs()->GetBoolean(prefs::kShowBookmarksBar));
                 break;
               case Command::kFocusOmnibox:
                 w->FocusOmnibox();

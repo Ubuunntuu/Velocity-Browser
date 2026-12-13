@@ -1,0 +1,73 @@
+#include "velocity/browser/velocity_prefs.h"
+
+#include <array>
+
+#include "base/strings/escape.h"
+#include "components/prefs/pref_registry_simple.h"
+
+namespace velocity::prefs {
+
+namespace {
+
+constexpr std::array<SearchEngine, 5> kEngines = {{
+    {"duckduckgo", u"DuckDuckGo", "https://duckduckgo.com/?q="},
+    {"brave", u"Brave Search", "https://search.brave.com/search?q="},
+    {"startpage", u"Startpage", "https://www.startpage.com/do/search?q="},
+    {"google", u"Google", "https://www.google.com/search?q="},
+    {"bing", u"Bing", "https://www.bing.com/search?q="},
+}};
+
+bool IsOneOf(const std::string& v, std::initializer_list<const char*> allowed) {
+  for (const char* a : allowed) {
+    if (v == a) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+  registry->RegisterStringPref(kSearchEngine, kEngines[0].id);
+  registry->RegisterStringPref(kStartup, "restore");
+  registry->RegisterStringPref(kWebsiteAppearance, "dark");
+  registry->RegisterBooleanPref(kShowBookmarksBar, true);
+}
+
+base::span<const SearchEngine> SearchEngines() {
+  return kEngines;
+}
+
+const SearchEngine& SearchEngineById(std::string_view id) {
+  for (const SearchEngine& e : kEngines) {
+    if (id == e.id) return e;
+  }
+  return kEngines[0];
+}
+
+GURL SearchURL(const SearchEngine& engine, std::string_view query) {
+  return GURL(std::string(engine.url_prefix) +
+              base::EscapeQueryParamValue(query, /*use_plus=*/true));
+}
+
+std::optional<base::Value> ValidateSetting(std::string_view key,
+                                           const base::Value& value) {
+  if (key == kShowBookmarksBar) {
+    if (value.is_bool()) return value.Clone();
+    return std::nullopt;
+  }
+  if (!value.is_string()) return std::nullopt;
+  const std::string& v = value.GetString();
+  if (key == kSearchEngine) {
+    for (const SearchEngine& e : kEngines) {
+      if (v == e.id) return value.Clone();
+    }
+    return std::nullopt;
+  }
+  if (key == kStartup && IsOneOf(v, {"restore", "new_tab"}))
+    return value.Clone();
+  if (key == kWebsiteAppearance && IsOneOf(v, {"dark", "light"}))
+    return value.Clone();
+  return std::nullopt;
+}
+
+}  // namespace velocity::prefs

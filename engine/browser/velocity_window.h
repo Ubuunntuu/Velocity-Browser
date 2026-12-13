@@ -18,7 +18,9 @@
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/views/view_tracker.h"
 #include "url/gurl.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/tab_strip_view.h"
 
 namespace bookmarks { class BookmarkModel; }
@@ -134,6 +136,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Opens chrome://<host>/ or switches to a tab already showing it.
   void ShowInternalPage(const char* host);
   void ReopenClosedTab();  // Ctrl+Shift+T
+  PrefService* prefs();
+  void OnSearchEngineChanged();
+  void OnWebsiteAppearanceChanged();
   SessionStore* session_store();
   void ToggleBookmarkForActiveTab();  // star / Ctrl+D
   void UpdateStar();
@@ -155,6 +160,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   };
   std::vector<ClosedTab> closed_tabs_;
   bool restoring_ = false;  // adding restored tabs: don't load them yet
+  PrefChangeRegistrar pref_change_registrar_;
   size_t active_index_ = 0;
   bool omnibox_edited_ = false;  // user typed since the last navigation
   std::vector<ui::Accelerator> accelerators_;
@@ -178,7 +184,10 @@ class VelocityWindow : public content::WebContentsDelegate,
 
 // Pure function, unit-testable: turns omnibox text into a URL. Bare words go
 // to the search engine; host-like input gets https:// (HTTPS-first).
-GURL OmniboxTextToURL(const std::string& text);
+// `engine` defaults to the default search engine (DuckDuckGo).
+GURL OmniboxTextToURL(const std::string& text,
+                      const prefs::SearchEngine& engine =
+                          prefs::SearchEngineById(""));
 
 }  // namespace velocity
 #endif

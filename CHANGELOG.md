@@ -48,3 +48,8 @@
   tabs load on first click; Ctrl+Shift+T reopens closed tabs. A URL on the
   command line now opens as an extra tab; without one VELOCITY restores the
   session or opens a new tab.
+- Settings (velocity://settings, gear button): search engine, startup
+  behavior, website appearance, bookmarks bar, clear browsing data. Stored
+  with Chromium's prefs system; only whitelisted keys/values can be written.
+- Internal pages are now velocity://settings, velocity://history,
+  velocity://bookmarks and velocity://downloads.

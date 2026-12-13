@@ -5,6 +5,7 @@
 #include "base/files/file_path.h"
 #include "content/public/browser/browser_context.h"
 
+class PrefService;
 namespace bookmarks { class BookmarkModel; }
 namespace history { class HistoryService; }
 namespace os_crypt_async { class OSCryptAsync; }
@@ -53,6 +54,8 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Browsing history (SQLite "History" file in the profile dir). Null for
   // off-the-record profiles: private browsing never writes history.
   history::HistoryService* history_service() { return history_.get(); }
+  // User settings ("<profile>/Preferences"; in memory when off the record).
+  PrefService* prefs() { return prefs_.get(); }
   // Bookmarks ("Bookmarks" file in the profile dir, loaded off the UI
   // thread). Null for off-the-record profiles.
   bookmarks::BookmarkModel* bookmark_model() { return bookmarks_.get(); }
@@ -63,6 +66,7 @@ class VelocityBrowserContext : public content::BrowserContext {
  private:
   base::FilePath path_;
   bool off_the_record_;
+  std::unique_ptr<PrefService> prefs_;  // first: others may read settings
   std::unique_ptr<history::HistoryService> history_;
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
   std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;

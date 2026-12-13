@@ -28,8 +28,9 @@ class BookmarkBarView : public views::View {
   // Rebuilds the buttons from the model. Called on every model change.
   void Rebuild();
 
-  // Ctrl+Shift+B. The bar is also hidden while it has no bookmarks.
-  void ToggleUserVisible();
+  // From the "show bookmarks bar" setting. The bar is also hidden while it
+  // has no bookmarks.
+  void SetUserVisible(bool visible);
 
  private:
   void UpdateVisibility();

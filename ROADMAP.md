@@ -33,20 +33,23 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Tab index logic unit-tested (14/14 tests pass)
 - ⬜ Reopen closed tab (Ctrl+Shift+T) — with session restore
 - ⬜ Tab drag-reorder · vertical tabs (Phase 7 UI)
-- ✅ History: //components/history HistoryService (SQLite, off-UI-thread), per-tab recorder, chrome://history (search, delete, clear all, paging), Ctrl+H — user-confirmed 2026-12-13
+- ✅ History: //components/history HistoryService (SQLite, off-UI-thread), per-tab recorder, velocity://history (search, delete, clear all, paging), Ctrl+H — user-confirmed 2026-12-13
   - http(s) only, embedded credentials stripped, strict CSP + Trusted Types on the page, 19/19 tests pass
 - ⬜ History: visited-link coloring, omnibox suggestions, favicons
-- ✅ Bookmarks: //components/bookmarks BookmarkModel, star + Ctrl+D, bookmarks bar (Ctrl+Shift+B), chrome://bookmarks (search, rename, delete; Ctrl+Shift+O) — user-confirmed 2026-12-13
+- ✅ Bookmarks: //components/bookmarks BookmarkModel, star + Ctrl+D, bookmarks bar (Ctrl+Shift+B), velocity://bookmarks (search, rename, delete; Ctrl+Shift+O) — user-confirmed 2026-12-13
   - http(s) only (no javascript: bookmarklets); OSCryptAsync key from the desktop keyring (Secret Service) encrypts EncryptedBookmarks2 (v11 verified); 24/24 tests pass
   - ⬜ Chromium default still also writes a plaintext `Bookmarks` copy; encrypted-only is a Phase 5 decision (keyring loss = unreadable bookmarks)
   - ⬜ Folders on the bar, drag-reorder, undo delete
-- ✅ Downloads: ~/Downloads with sanitized unique names (never overwrite), background file work, Keep/Discard for executable types (.sh/.desktop/.AppImage/...), never auto-open; downloads bubble from the toolbar + chrome://downloads (Ctrl+J) — user-confirmed 2026-12-13
+- ✅ Downloads: ~/Downloads with sanitized unique names (never overwrite), background file work, Keep/Discard for executable types (.sh/.desktop/.AppImage/...), never auto-open; downloads bubble from the toolbar + velocity://downloads (Ctrl+J) — user-confirmed 2026-12-13
   - Verified end-to-end in a hidden session (zip saved byte-identical; .sh held as .crdownload until Keep); 25/25 tests pass
   - ⬜ Download list not persisted across restarts · no multiple-automatic-download limiter · blank tab left open after a download-only navigation · undecided dangerous .crdownload left on quit
 - ✅ Session recovery: tabs + back/forward history (components/sessions) saved continuously (≤1 write/s, atomic, background) to `<profile>/Session` (0600); restored after restart or crash; only the active tab loads, others on first show; Ctrl+Shift+T reopens closed tabs (25 per window) — user-confirmed 2026-12-13
   - Verified with kill -9 in a hidden session (history restored, background tab not fetched); parser rejects truncated/garbage files; 29/29 tests pass
   - ⬜ Window size/position not saved · closed-tab list not persisted across restarts
-- ⬜ Profiles · settings · workspaces · split screen
+- ✅ Settings: //components/prefs per profile (`<profile>/Preferences`), velocity://settings (gear button): search engine, startup, website appearance (prefers-color-scheme), bookmarks bar, clear browsing data; writes only through a key/value whitelist — user-confirmed 2026-12-13
+- ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
+- ⬜ More settings (see list in the Phase 3–8 sections as features land)
+- ⬜ Profiles · workspaces · split screen
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click

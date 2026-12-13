@@ -1,0 +1,196 @@
+#ifndef VELOCITY_BROWSER_WEBUI_SETTINGS_RESOURCES_H_
+#define VELOCITY_BROWSER_WEBUI_SETTINGS_RESOURCES_H_
+
+// Static files for chrome://settings, compiled into the binary.
+namespace velocity {
+
+inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<link rel="stylesheet" href="settings.css">
+<script src="settings.js" defer></script>
+</head>
+<body>
+<header><h1>Settings</h1></header>
+<main>
+  <section>
+    <h2>Search engine</h2>
+    <p class="hint">Used when you type words in the address bar.</p>
+    <div id="engines" class="choices" role="radiogroup" aria-label="Search engine"></div>
+  </section>
+
+  <section>
+    <h2>On startup</h2>
+    <div class="choices" role="radiogroup" aria-label="On startup">
+      <label><input type="radio" name="startup" value="restore">
+        Continue where you left off</label>
+      <label><input type="radio" name="startup" value="new_tab">
+        Open a new tab</label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Appearance</h2>
+    <p class="hint">Websites that support it follow this theme.</p>
+    <div class="choices" role="radiogroup" aria-label="Website appearance">
+      <label><input type="radio" name="website_appearance" value="dark"> Dark</label>
+      <label><input type="radio" name="website_appearance" value="light"> Light</label>
+    </div>
+    <label class="toggle"><input type="checkbox" id="show_bookmarks_bar">
+      Show bookmarks bar <span class="kbd">Ctrl+Shift+B</span></label>
+  </section>
+
+  <section>
+    <h2>Clear browsing data</h2>
+    <div class="row">
+      <label for="range">Time range</label>
+      <select id="range">
+        <option value="hour">Last hour</option>
+        <option value="day">Last 24 hours</option>
+        <option value="week">Last 7 days</option>
+        <option value="4weeks">Last 4 weeks</option>
+        <option value="all" selected>All time</option>
+      </select>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" name="clear" value="history" checked> Browsing history</label>
+      <label><input type="checkbox" name="clear" value="downloads" checked> Download list (files stay on disk)</label>
+      <label><input type="checkbox" name="clear" value="cookies" checked> Cookies and site data (signs you out of most sites)</label>
+      <label><input type="checkbox" name="clear" value="cache" checked> Cached images and files</label>
+    </div>
+    <button id="clear" type="button">Clear data</button>
+    <span id="clear-status" role="status"></span>
+  </section>
+</main>
+</body>
+</html>
+)HTML";
+
+inline constexpr char kSettingsCss[] = R"CSS(
+:root { color-scheme: dark; }
+body { margin: 0; background: #14151a; color: #e6e8ef;
+       font: 14px system-ui, sans-serif; }
+header { position: sticky; top: 0; padding: 14px 24px; background: #1f2129;
+         border-bottom: 1px solid #262934; z-index: 1; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+main { max-width: 680px; margin: 0 auto; padding: 8px 24px 48px; }
+section { background: #1a1c23; border: 1px solid #262934; border-radius: 12px;
+          padding: 16px 18px; margin-top: 16px; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.hint { color: #8a8fa0; margin: 0 0 10px; font-size: 13px; }
+.choices, .checks { display: flex; flex-direction: column; gap: 2px;
+                    margin: 8px 0; }
+label { display: flex; align-items: center; gap: 10px; padding: 7px 8px;
+        border-radius: 8px; cursor: pointer; }
+label:hover { background: #22252f; }
+input[type=radio], input[type=checkbox] { accent-color: #3d8bff;
+  width: 16px; height: 16px; margin: 0; }
+.toggle { margin-top: 6px; }
+.kbd { margin-left: auto; color: #8a8fa0; font-size: 12px; }
+.row { display: flex; align-items: center; gap: 12px; margin: 8px 8px 4px; }
+select { background: #14151a; color: inherit; border: 1px solid #2e3240;
+         border-radius: 8px; padding: 6px 10px; font: inherit; }
+button { margin: 10px 8px 0; padding: 7px 16px; border-radius: 999px;
+         border: 1px solid #2e3240; background: #22252f; color: inherit;
+         font: inherit; cursor: pointer; }
+button:hover { background: #2a2e3a; }
+button.confirm { background: #3b1d22; border-color: #ff6b7d; color: #ff9aa6; }
+#clear-status { color: #8a8fa0; margin-left: 6px; }
+)CSS";
+
+// textContent/createElement only (Trusted Types enforced).
+inline constexpr char kSettingsJs[] = R"JS('use strict';
+const pending = new Map();
+let nextId = 0;
+window.cr = {
+  webUIResponse(id, ok, value) {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    ok ? p.resolve(value) : p.reject(value);
+  },
+};
+function send(message, ...args) {
+  const id = 'cb' + nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, {resolve, reject});
+    chrome.send(message, [id, ...args]);
+  });
+}
+
+function radioGroup(name, value) {
+  for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
+    input.checked = input.value === value;
+    input.addEventListener('change', () => {
+      if (input.checked) send('set', name, input.value);
+    });
+  }
+}
+
+async function init() {
+  const s = await send('get');
+
+  // Search engines come from the browser (single source of truth).
+  const engines = document.getElementById('engines');
+  for (const e of s.engines) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'search_engine';
+    input.value = e.id;
+    label.append(input, document.createTextNode(' ' + e.name));
+    engines.append(label);
+  }
+  radioGroup('search_engine', s.search_engine);
+  radioGroup('startup', s.startup);
+  radioGroup('website_appearance', s.website_appearance);
+
+  const bar = document.getElementById('show_bookmarks_bar');
+  bar.checked = s.show_bookmarks_bar;
+  bar.addEventListener('change', () => send('set', 'show_bookmarks_bar', bar.checked));
+}
+
+// Clearing is destructive: first click arms, second click (within 4 s) clears.
+const clear = document.getElementById('clear');
+const status = document.getElementById('clear-status');
+let armed = 0;
+function disarm() {
+  clearTimeout(armed);
+  armed = 0;
+  clear.classList.remove('confirm');
+  clear.textContent = 'Clear data';
+}
+clear.addEventListener('click', async () => {
+  const types = [...document.querySelectorAll('input[name="clear"]:checked')]
+                    .map((i) => i.value);
+  if (!types.length) {
+    status.textContent = 'Nothing selected.';
+    return;
+  }
+  if (!armed) {
+    clear.classList.add('confirm');
+    clear.textContent = 'Click again to clear';
+    status.textContent = '';
+    armed = setTimeout(disarm, 4000);
+    return;
+  }
+  disarm();
+  clear.disabled = true;
+  status.textContent = 'Clearing…';
+  try {
+    const ok = await send('clearData', types, document.getElementById('range').value);
+    status.textContent = ok ? 'Cleared.' : 'Some data could not be cleared.';
+  } catch {
+    status.textContent = 'Could not clear data.';
+  }
+  clear.disabled = false;
+});
+
+init();
+)JS";
+
+}  // namespace velocity
+
+#endif  // VELOCITY_BROWSER_WEBUI_SETTINGS_RESOURCES_H_

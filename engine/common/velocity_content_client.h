@@ -15,6 +15,8 @@ class VelocityContentClient : public content::ContentClient {
   scoped_refptr<base::RefCountedMemory> GetDataResourceBytes(
       int resource_id) override;
   gfx::Image& GetNativeImageNamed(int resource_id) override;
+  // Registers velocity:// as a standard URL scheme in every process.
+  void AddAdditionalSchemes(Schemes* schemes) override;
 };
 }  // namespace velocity
 

@@ -1,0 +1,214 @@
+#include "velocity/browser/webui/settings_ui.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/functional/bind.h"
+#include "base/memory/ref_counted_memory.h"
+#include "base/memory/weak_ptr.h"
+#include "base/task/cancelable_task_tracker.h"
+#include "base/time/time.h"
+#include "base/values.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/prefs/pref_service.h"
+#include "content/public/browser/browsing_data_remover.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_data_source.h"
+#include "content/public/browser/web_ui_message_handler.h"
+#include "content/public/common/url_constants.h"
+#include "services/network/public/mojom/content_security_policy.mojom.h"
+#include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/velocity_prefs.h"
+#include "velocity/browser/webui/settings_resources.h"
+
+namespace velocity {
+
+namespace {
+
+using content::BrowsingDataRemover;
+
+// Time range picked on the page -> start time (end is always "now").
+std::optional<base::Time> RangeStart(std::string_view range) {
+  base::Time now = base::Time::Now();
+  if (range == "hour") return now - base::Hours(1);
+  if (range == "day") return now - base::Days(1);
+  if (range == "week") return now - base::Days(7);
+  if (range == "4weeks") return now - base::Days(28);
+  if (range == "all") return base::Time();
+  return std::nullopt;
+}
+
+// Waits for BrowsingDataRemover (which requires its observer to outlive the
+// removal), then reports back if the page is still open. Deletes itself.
+class RemovalWaiter : public BrowsingDataRemover::Observer {
+ public:
+  explicit RemovalWaiter(base::OnceCallback<void(bool)> done)
+      : done_(std::move(done)) {}
+  void OnBrowsingDataRemoverDone(uint64_t failed_data_types) override {
+    std::move(done_).Run(failed_data_types == 0);
+    delete this;
+  }
+
+ private:
+  base::OnceCallback<void(bool)> done_;
+};
+
+class SettingsHandler : public content::WebUIMessageHandler {
+ public:
+  void RegisterMessages() override {
+    web_ui()->RegisterMessageCallback(
+        "get", base::BindRepeating(&SettingsHandler::HandleGet,
+                                   base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "set", base::BindRepeating(&SettingsHandler::HandleSet,
+                                   base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
+                                         base::Unretained(this)));
+  }
+
+  void OnJavascriptDisallowed() override {
+    weak_factory_.InvalidateWeakPtrs();
+    tracker_.TryCancelAll();
+  }
+
+ private:
+  VelocityBrowserContext* context() {
+    return static_cast<VelocityBrowserContext*>(
+        web_ui()->GetWebContents()->GetBrowserContext());
+  }
+
+  // args: [callbackId] -> current settings + choices
+  void HandleGet(const base::ListValue& args) {
+    if (args.size() != 1 || !args[0].is_string()) return;
+    AllowJavascript();
+    PrefService* p = context()->prefs();
+    base::DictValue d;
+    d.Set("search_engine", p->GetString(prefs::kSearchEngine));
+    d.Set("startup", p->GetString(prefs::kStartup));
+    d.Set("website_appearance", p->GetString(prefs::kWebsiteAppearance));
+    d.Set("show_bookmarks_bar", p->GetBoolean(prefs::kShowBookmarksBar));
+    base::ListValue engines;
+    for (const prefs::SearchEngine& e : prefs::SearchEngines()) {
+      base::DictValue engine;
+      engine.Set("id", e.id);
+      engine.Set("name", std::u16string(e.name));
+      engines.Append(std::move(engine));
+    }
+    d.Set("engines", std::move(engines));
+    ResolveJavascriptCallback(args[0], base::Value(std::move(d)));
+  }
+
+  // args: [callbackId, key, value]. Page keys map 1:1 to pref names.
+  void HandleSet(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[1].is_string())
+      return;
+    AllowJavascript();
+    std::string pref = "velocity." + args[1].GetString();
+    std::optional<base::Value> value = prefs::ValidateSetting(pref, args[2]);
+    if (value) context()->prefs()->Set(pref, *value);
+    ResolveJavascriptCallback(args[0], base::Value(value.has_value()));
+  }
+
+  // args: [callbackId, ["history"|"downloads"|"cookies"|"cache", ...], range]
+  void HandleClearData(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[1].is_list() ||
+        !args[2].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    std::optional<base::Time> begin = RangeStart(args[2].GetString());
+    if (!begin) {
+      RejectJavascriptCallback(args[0], base::Value("bad range"));
+      return;
+    }
+    bool history = false;
+    uint64_t mask = 0;
+    for (const base::Value& type : args[1].GetList()) {
+      if (!type.is_string()) continue;
+      const std::string& t = type.GetString();
+      if (t == "history") history = true;
+      if (t == "downloads") mask |= BrowsingDataRemover::DATA_TYPE_DOWNLOADS;
+      if (t == "cookies") {
+        mask |= BrowsingDataRemover::DATA_TYPE_COOKIES |
+                BrowsingDataRemover::DATA_TYPE_DOM_STORAGE;
+      }
+      if (t == "cache") mask |= BrowsingDataRemover::DATA_TYPE_CACHE;
+    }
+    std::string callback_id = args[0].GetString();
+
+    if (history) {
+      if (history::HistoryService* h = context()->history_service()) {
+        h->ExpireHistoryBetween(/*restrict_urls=*/{}, std::nullopt, *begin,
+                                base::Time(), /*user_initiated=*/true,
+                                base::DoNothing(), &tracker_);
+      }
+    }
+    if (!mask) {
+      ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
+      return;
+    }
+    context()->GetBrowsingDataRemover()->RemoveAndReply(
+        *begin, base::Time::Max(), mask,
+        BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB,
+        new RemovalWaiter(base::BindOnce(
+            [](base::WeakPtr<SettingsHandler> self, std::string id, bool ok) {
+              if (self) {
+                self->ResolveJavascriptCallback(base::Value(id),
+                                                base::Value(ok));
+              }
+            },
+            weak_factory_.GetWeakPtr(), callback_id)));
+  }
+
+  base::CancelableTaskTracker tracker_;
+  base::WeakPtrFactory<SettingsHandler> weak_factory_{this};
+};
+
+std::string_view ResourceForPath(std::string_view path) {
+  path = path.substr(0, path.find_first_of("?#"));
+  if (path.empty() || path == "index.html") return kSettingsHtml;
+  if (path == "settings.js") return kSettingsJs;
+  if (path == "settings.css") return kSettingsCss;
+  return {};
+}
+
+}  // namespace
+
+SettingsUI::SettingsUI(content::WebUI* web_ui)
+    : content::WebUIController(web_ui) {
+  auto* source = content::WebUIDataSource::CreateAndAdd(
+      web_ui->GetWebContents()->GetBrowserContext(), kSettingsHost);
+  source->SetRequestFilter(
+      base::BindRepeating(
+          [](const std::string& path) { return !ResourceForPath(path).empty(); }),
+      base::BindRepeating([](const std::string& path,
+                             content::WebUIDataSource::GotDataCallback done) {
+        std::move(done).Run(base::MakeRefCounted<base::RefCountedString>(
+            std::string(ResourceForPath(path))));
+      }));
+  using network::mojom::CSPDirectiveName;
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
+                                        "script-src 'self';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc,
+                                        "style-src 'self';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ImgSrc,
+                                        "img-src 'none';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ConnectSrc,
+                                        "connect-src 'none';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::FrameAncestors,
+                                        "frame-ancestors 'none';");
+  web_ui->AddMessageHandler(std::make_unique<SettingsHandler>());
+}
+
+SettingsUI::~SettingsUI() = default;
+
+WEB_UI_CONTROLLER_TYPE_IMPL(SettingsUI)
+
+SettingsUIConfig::SettingsUIConfig()
+    : DefaultWebUIConfig(content::kChromeUIScheme, kSettingsHost) {}
+
+}  // namespace velocity

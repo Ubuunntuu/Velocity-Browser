@@ -1,5 +1,7 @@
 #include "velocity/common/velocity_content_client.h"
 
+#include "velocity/common/velocity_urls.h"
+
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
 
@@ -25,6 +27,10 @@ VelocityContentClient::GetDataResourceBytes(
 gfx::Image& VelocityContentClient::GetNativeImageNamed(int resource_id) {
   return ui::ResourceBundle::GetSharedInstance().GetNativeImageNamed(
       resource_id);
+}
+
+void VelocityContentClient::AddAdditionalSchemes(Schemes* schemes) {
+  schemes->standard_schemes.push_back(kVelocityScheme);
 }
 
 }  // namespace velocity

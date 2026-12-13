@@ -67,8 +67,8 @@ void BookmarkBarView::Rebuild() {
   SchedulePaint();
 }
 
-void BookmarkBarView::ToggleUserVisible() {
-  user_visible_ = !user_visible_;
+void BookmarkBarView::SetUserVisible(bool visible) {
+  user_visible_ = visible;
   UpdateVisibility();
 }
 
