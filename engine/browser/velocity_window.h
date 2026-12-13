@@ -2,13 +2,17 @@
 #define VELOCITY_BROWSER_VELOCITY_WINDOW_H_
 
 #include <memory>
+#include <vector>
+
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "content/public/browser/web_contents_delegate.h"
-#include "content/public/browser/web_contents_observer.h"
+#include "ui/base/accelerators/accelerator.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
+#include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "url/gurl.h"
+#include "velocity/browser/tab_strip_view.h"
 
 namespace content { class BrowserContext; class WebContents; }
 namespace views {
@@ -21,13 +25,14 @@ class WidgetDelegate;
 
 namespace velocity {
 
-// Milestone-1 browser window: toolbar (back/forward/reload/omnibox) + one
-// WebContents. Tabs arrive in Phase 2.
+// Browser window: tab strip, toolbar (back/forward/reload/omnibox) and one
+// WebView showing the active tab. Owns every tab's WebContents.
 // Owns its views::Widget (CLIENT_OWNS_WIDGET) and WidgetDelegate; deletes
-// itself after the native window closes.
+// itself after the native window closes. Closing the last tab closes it.
 class VelocityWindow : public content::WebContentsDelegate,
-                       public content::WebContentsObserver,
-                       public views::TextfieldController {
+                       public views::TextfieldController,
+                       public ui::AcceleratorTarget,
+                       public TabStripDelegate {
  public:
   static VelocityWindow* Create(content::BrowserContext* ctx, const GURL& url);
   static void CloseAll();
@@ -35,28 +40,71 @@ class VelocityWindow : public content::WebContentsDelegate,
 
   ~VelocityWindow() override;
 
+  // TabStripDelegate
+  void SelectTab(size_t index) override;
+  void CloseTab(size_t index) override;
+  void NewTab() override;
+
   // content::WebContentsDelegate
+  content::WebContents* OpenURLFromTab(
+      content::WebContents* source,
+      const content::OpenURLParams& params,
+      base::OnceCallback<void(content::NavigationHandle&)>
+          navigation_handle_callback) override;
+  content::WebContents* AddNewContents(
+      content::WebContents* source,
+      std::unique_ptr<content::WebContents> new_contents,
+      const GURL& target_url,
+      WindowOpenDisposition disposition,
+      const blink::mojom::WindowFeatures& window_features,
+      bool user_gesture,
+      bool* was_blocked) override;
+  void ActivateContents(content::WebContents* contents) override;
   void NavigationStateChanged(content::WebContents* source,
                               content::InvalidateTypes changed) override;
+  void LoadingStateChanged(content::WebContents* source,
+                           bool should_show_loading_ui) override;
   void CloseContents(content::WebContents* source) override;
-
-  // content::WebContentsObserver
-  void DidFinishNavigation(content::NavigationHandle* handle) override;
-  void TitleWasSet(content::NavigationEntry* entry) override;
+  content::KeyboardEventProcessingResult PreHandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override;
+  bool HandleKeyboardEvent(content::WebContents* source,
+                           const input::NativeWebKeyboardEvent& event) override;
 
   // views::TextfieldController
   bool HandleKeyEvent(views::Textfield* sender,
                       const ui::KeyEvent& key_event) override;
 
+  // ui::AcceleratorTarget
+  bool AcceleratorPressed(const ui::Accelerator& accelerator) override;
+  bool CanHandleAccelerators() const override;
+
  private:
-  explicit VelocityWindow(std::unique_ptr<content::WebContents> contents);
+  explicit VelocityWindow(content::BrowserContext* ctx);
+
+  content::WebContents* active() const;
+  int IndexOf(const content::WebContents* contents) const;  // -1 if absent
+  // Inserts at `index` (clamped) and takes ownership.
+  content::WebContents* AddTab(std::unique_ptr<content::WebContents> contents,
+                               size_t index,
+                               bool foreground);
+  std::unique_ptr<content::WebContents> NewContents(
+      scoped_refptr<content::SiteInstance> site = nullptr);
   void Navigate(const std::string& text);
   void UpdateToolbar();
+  void UpdateTabStrip();
+  void FocusOmnibox();
+  void RegisterAccelerators();
   void OnWindowClosing();
 
+  raw_ptr<content::BrowserContext> browser_context_;
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
-  std::unique_ptr<content::WebContents> web_contents_;
+  std::vector<std::unique_ptr<content::WebContents>> tabs_;
+  size_t active_index_ = 0;
+  std::vector<ui::Accelerator> accelerators_;
+  views::UnhandledKeyboardEventHandler unhandled_keyboard_;
+  raw_ptr<TabStripView> tab_strip_ = nullptr;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::Textfield> omnibox_ = nullptr;
   raw_ptr<views::LabelButton> back_ = nullptr;

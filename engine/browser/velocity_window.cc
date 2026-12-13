@@ -1,16 +1,22 @@
 #include "velocity/browser/velocity_window.h"
 
+#include <array>
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "components/input/native_web_keyboard_event.h"
+#include "content/public/browser/keyboard_event_processing_result.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/content_accelerators/accelerator_util.h"
+#include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/views/background.h"
 #include "ui/views/controls/button/label_button.h"
@@ -18,13 +24,63 @@
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget_delegate.h"
+#include "velocity/browser/tab_logic.h"
 
 namespace velocity {
 
 namespace {
 constexpr SkColor kCharcoal = SkColorSetRGB(0x14, 0x15, 0x1a);
 constexpr SkColor kPanel = SkColorSetRGB(0x1e, 0x20, 0x28);
+
+enum class Command {
+  kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
+  kReload, kBack, kForward,
+};
+
+struct Shortcut {
+  ui::KeyboardCode key;
+  int modifiers;
+  Command command;
+  int arg = 0;  // tab number for kSelectTab
+};
+
+// Browser-reserved shortcuts: handled before the page sees the key, so a page
+// cannot block Ctrl+W or Ctrl+T (same policy as Chrome).
+constexpr int kCtrl = ui::EF_CONTROL_DOWN;
+constexpr int kCtrlShift = ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN;
+constexpr Shortcut kShortcuts[] = {
+    {ui::VKEY_T, kCtrl, Command::kNewTab},
+    {ui::VKEY_W, kCtrl, Command::kCloseTab},
+    {ui::VKEY_F4, kCtrl, Command::kCloseTab},
+    {ui::VKEY_TAB, kCtrl, Command::kNextTab},
+    {ui::VKEY_NEXT, kCtrl, Command::kNextTab},
+    {ui::VKEY_TAB, kCtrlShift, Command::kPrevTab},
+    {ui::VKEY_PRIOR, kCtrl, Command::kPrevTab},
+    {ui::VKEY_1, kCtrl, Command::kSelectTab, 1},
+    {ui::VKEY_2, kCtrl, Command::kSelectTab, 2},
+    {ui::VKEY_3, kCtrl, Command::kSelectTab, 3},
+    {ui::VKEY_4, kCtrl, Command::kSelectTab, 4},
+    {ui::VKEY_5, kCtrl, Command::kSelectTab, 5},
+    {ui::VKEY_6, kCtrl, Command::kSelectTab, 6},
+    {ui::VKEY_7, kCtrl, Command::kSelectTab, 7},
+    {ui::VKEY_8, kCtrl, Command::kSelectTab, 8},
+    {ui::VKEY_9, kCtrl, Command::kSelectTab, 9},
+    {ui::VKEY_L, kCtrl, Command::kFocusOmnibox},
+    {ui::VKEY_F6, 0, Command::kFocusOmnibox},
+    {ui::VKEY_R, kCtrl, Command::kReload},
+    {ui::VKEY_F5, 0, Command::kReload},
+    {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
+    {ui::VKEY_RIGHT, ui::EF_ALT_DOWN, Command::kForward},
+};
+
+const Shortcut* FindShortcut(const ui::Accelerator& accelerator) {
+  for (const Shortcut& s : kShortcuts) {
+    if (ui::Accelerator(s.key, s.modifiers) == accelerator) return &s;
+  }
+  return nullptr;
+}
 
 std::vector<VelocityWindow*>& Windows() {
   static base::NoDestructor<std::vector<VelocityWindow*>> w;
@@ -63,9 +119,7 @@ void VelocityWindow::SetQuitClosure(base::OnceClosure quit) {
 // static
 VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
                                        const GURL& url) {
-  auto contents =
-      content::WebContents::Create(content::WebContents::CreateParams(ctx));
-  auto* self = new VelocityWindow(std::move(contents));  // deletes itself
+  auto* self = new VelocityWindow(ctx);  // deletes itself
 
   self->widget_ = std::make_unique<views::Widget>();
   views::Widget::InitParams params(
@@ -76,10 +130,17 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   params.wm_class_name = "velocity";
   params.wm_class_class = "Velocity";
   self->widget_->Init(std::move(params));
+  self->RegisterAccelerators();
+
+  auto* contents = self->AddTab(self->NewContents(), 0, /*foreground=*/true);
   self->widget_->Show();
-  self->web_contents_->GetController().LoadURLWithParams(
-      content::NavigationController::LoadURLParams(url));
-  self->web_view_->RequestFocus();
+  if (url.is_valid()) {
+    contents->GetController().LoadURLWithParams(
+        content::NavigationController::LoadURLParams(url));
+    self->web_view_->RequestFocus();
+  } else {
+    self->FocusOmnibox();
+  }
   return self;
 }
 
@@ -89,11 +150,9 @@ void VelocityWindow::CloseAll() {
   for (auto* w : copy) delete w;
 }
 
-VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
-    : content::WebContentsObserver(contents.get()),
-      web_contents_(std::move(contents)) {
+VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
+    : browser_context_(ctx) {
   Windows().push_back(this);
-  web_contents_->SetDelegate(this);
 
   delegate_ = std::make_unique<views::WidgetDelegate>();
   delegate_->SetTitle(u"VELOCITY");
@@ -103,10 +162,12 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
   auto* root = delegate_->SetContentsView(std::make_unique<views::View>());
   root->SetBackground(views::CreateSolidBackground(kCharcoal));
 
-  // Vertical: fixed-height toolbar on top, the page takes all remaining space.
+  // Vertical: tab strip, toolbar, then the page takes all remaining space.
   auto* layout = root->SetLayoutManager(
       std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical));
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+
+  tab_strip_ = root->AddChildView(std::make_unique<TabStripView>(this));
 
   auto toolbar = std::make_unique<views::View>();
   toolbar->SetBackground(views::CreateSolidBackground(kPanel));
@@ -115,24 +176,34 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
       /*between_child_spacing=*/6));
   bar->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
-  auto* contents_ptr = web_contents_.get();
+  auto weak = weak_factory_.GetWeakPtr();
   back_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
       base::BindRepeating(
-          [](content::WebContents* wc) { wc->GetController().GoBack(); },
-          contents_ptr),
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w && w->active()) w->active()->GetController().GoBack();
+          },
+          weak),
       u"←"));
+  back_->SetTooltipText(u"Back (Alt+Left)");
   forward_ = toolbar->AddChildView(std::make_unique<views::LabelButton>(
       base::BindRepeating(
-          [](content::WebContents* wc) { wc->GetController().GoForward(); },
-          contents_ptr),
-      u"→"));
-  toolbar->AddChildView(std::make_unique<views::LabelButton>(
-      base::BindRepeating(
-          [](content::WebContents* wc) {
-            wc->GetController().Reload(content::ReloadType::NORMAL, true);
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w && w->active()) w->active()->GetController().GoForward();
           },
-          contents_ptr),
+          weak),
+      u"→"));
+  forward_->SetTooltipText(u"Forward (Alt+Right)");
+  auto* reload = toolbar->AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w && w->active()) {
+              w->active()->GetController().Reload(content::ReloadType::NORMAL,
+                                                  true);
+            }
+          },
+          weak),
       u"↻"));
+  reload->SetTooltipText(u"Reload (Ctrl+R)");
   omnibox_ = toolbar->AddChildView(std::make_unique<views::Textfield>());
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
@@ -140,67 +211,313 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
   root->AddChildView(std::move(toolbar));
 
   web_view_ = root->AddChildView(
-      std::make_unique<views::WebView>(web_contents_->GetBrowserContext()));
-  web_view_->SetWebContents(web_contents_.get());
+      std::make_unique<views::WebView>(browser_context_));
   layout->SetFlexForView(web_view_, 1);  // page takes the window's spare height
-  UpdateToolbar();
 }
 
 VelocityWindow::~VelocityWindow() {
   weak_factory_.InvalidateWeakPtrs();
   std::erase(Windows(), this);
+  if (widget_ && widget_->GetFocusManager())
+    widget_->GetFocusManager()->UnregisterAccelerators(this);
   web_view_->SetWebContents(nullptr);
   web_view_ = nullptr;
+  tab_strip_ = nullptr;
   omnibox_ = nullptr;
   back_ = nullptr;
   forward_ = nullptr;
   widget_.reset();  // destroys the views tree
   delegate_.reset();
-  Observe(nullptr);
-  web_contents_.reset();
+  tabs_.clear();
   if (Windows().empty() && QuitClosure()) std::move(QuitClosure()).Run();
+}
+
+content::WebContents* VelocityWindow::active() const {
+  return active_index_ < tabs_.size() ? tabs_[active_index_].get() : nullptr;
+}
+
+int VelocityWindow::IndexOf(const content::WebContents* contents) const {
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    if (tabs_[i].get() == contents) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+std::unique_ptr<content::WebContents> VelocityWindow::NewContents(
+    scoped_refptr<content::SiteInstance> site) {
+  return site ? content::WebContents::Create(
+                    content::WebContents::CreateParams(browser_context_, site))
+              : content::WebContents::Create(
+                    content::WebContents::CreateParams(browser_context_));
+}
+
+content::WebContents* VelocityWindow::AddTab(
+    std::unique_ptr<content::WebContents> contents,
+    size_t index,
+    bool foreground) {
+  index = std::min(index, tabs_.size());
+  contents->SetDelegate(this);
+  auto* raw = contents.get();
+  tabs_.insert(tabs_.begin() + index, std::move(contents));
+  if (foreground || tabs_.size() == 1) {
+    SelectTab(index);
+  } else {
+    if (index <= active_index_) ++active_index_;
+    UpdateTabStrip();
+  }
+  return raw;
+}
+
+void VelocityWindow::SelectTab(size_t index) {
+  if (index >= tabs_.size()) return;
+  active_index_ = index;
+  web_view_->SetWebContents(tabs_[index].get());
+  UpdateToolbar();
+  UpdateTabStrip();
+  const GURL& url = active()->GetVisibleURL();
+  if (url.is_empty() || url.IsAboutBlank()) {
+    FocusOmnibox();
+  } else {
+    web_view_->RequestFocus();
+  }
+}
+
+void VelocityWindow::CloseTab(size_t index) {
+  if (index >= tabs_.size()) return;
+  if (tabs_.size() == 1) {  // last tab closes the window
+    widget_->Close();
+    return;
+  }
+  const bool was_active = index == active_index_;
+  const size_t next = ActiveIndexAfterClose(index, active_index_, tabs_.size());
+  if (was_active) web_view_->SetWebContents(nullptr);
+  std::unique_ptr<content::WebContents> doomed = std::move(tabs_[index]);
+  tabs_.erase(tabs_.begin() + index);
+  active_index_ = next;
+  if (was_active) {
+    SelectTab(next);
+  } else {
+    UpdateTabStrip();
+  }
+  // `doomed` is destroyed here, after the view no longer references it.
+}
+
+void VelocityWindow::NewTab() {
+  AddTab(NewContents(), tabs_.size(), /*foreground=*/true);
+}
+
+void VelocityWindow::FocusOmnibox() {
+  omnibox_->RequestFocus();
+  omnibox_->SelectAll(false);
 }
 
 void VelocityWindow::Navigate(const std::string& text) {
   GURL url = OmniboxTextToURL(text);
-  if (!url.is_valid()) return;
+  if (!url.is_valid() || !active()) return;
   content::NavigationController::LoadURLParams p(url);
   p.transition_type = ui::PAGE_TRANSITION_TYPED;
-  web_contents_->GetController().LoadURLWithParams(p);
+  active()->GetController().LoadURLWithParams(p);
   web_view_->RequestFocus();
 }
 
 void VelocityWindow::UpdateToolbar() {
-  back_->SetEnabled(web_contents_->GetController().CanGoBack());
-  forward_->SetEnabled(web_contents_->GetController().CanGoForward());
-  if (!omnibox_->HasFocus())
-    omnibox_->SetText(base::UTF8ToUTF16(web_contents_->GetVisibleURL().spec()));
-  std::u16string title = web_contents_->GetTitle();
+  content::WebContents* wc = active();
+  if (!wc) return;
+  back_->SetEnabled(wc->GetController().CanGoBack());
+  forward_->SetEnabled(wc->GetController().CanGoForward());
+  if (!omnibox_->HasFocus()) {
+    const GURL& url = wc->GetVisibleURL();
+    omnibox_->SetText(url.IsAboutBlank() ? std::u16string()
+                                         : base::UTF8ToUTF16(url.spec()));
+  }
+  std::u16string title = wc->GetTitle();
   delegate_->SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
 }
 
-void VelocityWindow::NavigationStateChanged(content::WebContents*,
-                                            content::InvalidateTypes) {
-  UpdateToolbar();
+void VelocityWindow::UpdateTabStrip() {
+  std::vector<TabInfo> infos;
+  infos.reserve(tabs_.size());
+  for (const auto& wc : tabs_) {
+    std::u16string title = wc->GetTitle();
+    const GURL& url = wc->GetVisibleURL();
+    if (url.is_empty() || url.IsAboutBlank()) title.clear();  // "New Tab"
+    infos.push_back({title, wc->IsLoading()});
+  }
+  tab_strip_->SetTabs(infos, active_index_);
 }
 
-void VelocityWindow::CloseContents(content::WebContents*) {
-  widget_->Close();
+void VelocityWindow::RegisterAccelerators() {
+  views::FocusManager* fm = widget_->GetFocusManager();
+  for (const Shortcut& s : kShortcuts) {
+    fm->RegisterAccelerator(ui::Accelerator(s.key, s.modifiers),
+                            ui::AcceleratorManager::kNormalPriority, this);
+  }
 }
 
-void VelocityWindow::DidFinishNavigation(content::NavigationHandle*) {
-  UpdateToolbar();
+bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
+  const Shortcut* s = FindShortcut(accelerator);
+  if (!s) return false;
+  // Run after the current key event unwinds: closing a tab destroys the
+  // WebContents that may be delivering this very event.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<VelocityWindow> w, Command cmd, int arg) {
+            if (!w) return;
+            content::WebContents* wc = w->active();
+            switch (cmd) {
+              case Command::kNewTab:
+                w->NewTab();
+                break;
+              case Command::kCloseTab:
+                w->CloseTab(w->active_index_);
+                break;
+              case Command::kNextTab:
+              case Command::kPrevTab:
+                w->SelectTab(CycleTabIndex(w->active_index_, w->tabs_.size(),
+                                           cmd == Command::kNextTab ? 1 : -1));
+                break;
+              case Command::kSelectTab:
+                if (auto i = TabIndexForNumberKey(arg, w->tabs_.size()))
+                  w->SelectTab(*i);
+                break;
+              case Command::kFocusOmnibox:
+                w->FocusOmnibox();
+                break;
+              case Command::kReload:
+                if (wc) wc->GetController().Reload(content::ReloadType::NORMAL, true);
+                break;
+              case Command::kBack:
+                if (wc && wc->GetController().CanGoBack())
+                  wc->GetController().GoBack();
+                break;
+              case Command::kForward:
+                if (wc && wc->GetController().CanGoForward())
+                  wc->GetController().GoForward();
+                break;
+            }
+          },
+          weak_factory_.GetWeakPtr(), s->command, s->arg));
+  return true;
 }
 
-void VelocityWindow::TitleWasSet(content::NavigationEntry*) {
-  UpdateToolbar();
+bool VelocityWindow::CanHandleAccelerators() const {
+  return true;
+}
+
+content::KeyboardEventProcessingResult VelocityWindow::PreHandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown)
+    return content::KeyboardEventProcessingResult::NOT_HANDLED;
+  ui::Accelerator accelerator =
+      ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
+  if (FindShortcut(accelerator) && AcceleratorPressed(accelerator))
+    return content::KeyboardEventProcessingResult::HANDLED;
+  return content::KeyboardEventProcessingResult::NOT_HANDLED;
+}
+
+bool VelocityWindow::HandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  return unhandled_keyboard_.HandleKeyboardEvent(event,
+                                                 widget_->GetFocusManager());
+}
+
+content::WebContents* VelocityWindow::OpenURLFromTab(
+    content::WebContents* source,
+    const content::OpenURLParams& params,
+    base::OnceCallback<void(content::NavigationHandle&)>
+        navigation_handle_callback) {
+  content::WebContents* target = nullptr;
+  switch (params.disposition) {
+    case WindowOpenDisposition::kCurrentTab:
+      target = source;
+      break;
+    // No separate popup/window UI yet: these all become tabs next to the
+    // opener. Middle/Ctrl+click arrive here as NEW_BACKGROUND_TAB.
+    case WindowOpenDisposition::kNewForegroundTab:
+    case WindowOpenDisposition::kNewBackgroundTab:
+    case WindowOpenDisposition::kNewPopup:
+    case WindowOpenDisposition::kNewWindow: {
+      int at = IndexOf(source);
+      target = AddTab(
+          NewContents(params.source_site_instance),
+          at < 0 ? tabs_.size() : static_cast<size_t>(at) + 1,
+          params.disposition != WindowOpenDisposition::kNewBackgroundTab);
+      break;
+    }
+    default:  // SAVE_TO_DISK (no downloads yet), OFF_THE_RECORD, etc.
+      return nullptr;
+  }
+  base::WeakPtr<content::NavigationHandle> handle =
+      target->GetController().LoadURLWithParams(
+          content::NavigationController::LoadURLParams(params));
+  if (navigation_handle_callback && handle)
+    std::move(navigation_handle_callback).Run(*handle);
+  return target;
+}
+
+content::WebContents* VelocityWindow::AddNewContents(
+    content::WebContents* source,
+    std::unique_ptr<content::WebContents> new_contents,
+    const GURL& target_url,
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& window_features,
+    bool user_gesture,
+    bool* was_blocked) {
+  // Popup blocker: window.open() without a user gesture is refused.
+  if (!user_gesture) {
+    if (was_blocked) *was_blocked = true;
+    LOG(INFO) << "VELOCITY blocked a popup to " << target_url.spec();
+    return nullptr;
+  }
+  int at = IndexOf(source);
+  return AddTab(std::move(new_contents),
+                at < 0 ? tabs_.size() : static_cast<size_t>(at) + 1,
+                disposition != WindowOpenDisposition::kNewBackgroundTab);
+}
+
+void VelocityWindow::ActivateContents(content::WebContents* contents) {
+  int i = IndexOf(contents);
+  if (i >= 0) SelectTab(static_cast<size_t>(i));
+}
+
+void VelocityWindow::NavigationStateChanged(content::WebContents* source,
+                                            content::InvalidateTypes changed) {
+  if (source == active()) UpdateToolbar();
+  UpdateTabStrip();
+}
+
+void VelocityWindow::LoadingStateChanged(content::WebContents* source,
+                                         bool should_show_loading_ui) {
+  if (source == active()) UpdateToolbar();
+  UpdateTabStrip();
+}
+
+void VelocityWindow::CloseContents(content::WebContents* source) {
+  // window.close(): defer, since `source` is on the stack.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<VelocityWindow> w,
+                        base::WeakPtr<content::WebContents> wc) {
+                       if (!w || !wc) return;
+                       int i = w->IndexOf(wc.get());
+                       if (i >= 0) w->CloseTab(static_cast<size_t>(i));
+                     },
+                     weak_factory_.GetWeakPtr(), source->GetWeakPtr()));
 }
 
 bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
                                     const ui::KeyEvent& e) {
-  if (e.type() == ui::EventType::kKeyPressed &&
-      e.key_code() == ui::VKEY_RETURN) {
+  if (e.type() != ui::EventType::kKeyPressed) return false;
+  if (e.key_code() == ui::VKEY_RETURN) {
     Navigate(base::UTF16ToUTF8(sender->GetText()));
+    return true;
+  }
+  if (e.key_code() == ui::VKEY_ESCAPE && active()) {  // revert edits
+    web_view_->RequestFocus();
+    UpdateToolbar();
     return true;
   }
   return false;

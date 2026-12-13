@@ -7,6 +7,10 @@ source_set("velocity_lib") {
   sources = [
     "app/velocity_main_delegate.cc",
     "app/velocity_main_delegate.h",
+    "browser/tab_logic.cc",
+    "browser/tab_logic.h",
+    "browser/tab_strip_view.cc",
+    "browser/tab_strip_view.h",
     "browser/velocity_browser_context.cc",
     "browser/velocity_browser_context.h",
     "browser/velocity_browser_main_parts.cc",
@@ -25,6 +29,7 @@ source_set("velocity_lib") {
   deps = [
     "//base",
     "//components/embedder_support:user_agent",
+    "//components/input",
     "//content/public/app",
     "//content/public/browser",
     "//content/public/common",
@@ -32,7 +37,9 @@ source_set("velocity_lib") {
     "//net",
     "//ui/aura",
     "//ui/base",
+    "//ui/content_accelerators",
     "//ui/display",
+    "//ui/events",
     "//ui/views",
     "//ui/views/controls/webview",
     "//ui/wm",
@@ -55,6 +62,7 @@ executable("velocity") {
 test("velocity_unittests") {
   sources = [
     "browser/omnibox_unittest.cc",
+    "browser/tab_logic_unittest.cc",
     "common/security_flags_unittest.cc",
   ]
   deps = [

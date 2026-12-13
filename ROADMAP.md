@@ -25,5 +25,15 @@ Legend: ✅ done & verified · 🟡 written, not yet compiled · ⬜ not started
 Known milestone-1 gaps (honest): no downloads (null delegate → downloads rejected);
 no cert-error interstitial UI (errors block navigation, never bypassed).
 
-## Phase 2–8
+## Phase 2 — Browser functionality (in progress)
+- ✅ Tabs: horizontal strip, new/close/switch, middle-click close, user-confirmed 2026-12-13
+- ✅ Browser-reserved shortcuts (Ctrl+T/W/Tab/1–9/L/R, F5, F6, Alt+←/→), pages can't override
+- ✅ Ctrl/middle-click and target=_blank open tabs next to the opener; window.close() closes its tab
+- ✅ Popup blocker: window.open() without a user gesture is refused
+- ✅ Tab index logic unit-tested (14/14 tests pass)
+- ⬜ Reopen closed tab (Ctrl+Shift+T) — with session restore
+- ⬜ Tab drag-reorder · vertical tabs (Phase 7 UI)
+- ⬜ History · bookmarks · downloads · profiles · settings · workspaces · split screen · session recovery
+
+## Phase 3–8
 ⬜ Not started — see spec §11.

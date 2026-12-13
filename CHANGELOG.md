@@ -12,3 +12,6 @@
 - Window layout switched to BoxLayout: the toolbar no longer swallows the
   window; pages render (Wikipedia verified).
 - build.sh: default targets passed as separate arguments.
+- Tabs: tab strip, new/close/switch, keyboard shortcuts reserved from pages,
+  links opening in new tabs next to the opener, popup blocker for
+  gesture-less window.open().
