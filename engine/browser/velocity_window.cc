@@ -2,7 +2,9 @@
 
 #include <vector>
 
+#include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -17,6 +19,7 @@
 #include "ui/views/layout/flex_layout.h"
 #include "ui/views/layout/flex_layout_view.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
 
 namespace velocity {
 
@@ -63,12 +66,13 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
                                        const GURL& url) {
   auto contents =
       content::WebContents::Create(content::WebContents::CreateParams(ctx));
-  auto* self = new VelocityWindow(std::move(contents));  // owned by widget
-  self->widget_ = new views::Widget;
+  auto* self = new VelocityWindow(std::move(contents));  // deletes itself
+
+  self->widget_ = std::make_unique<views::Widget>();
   views::Widget::InitParams params(
-      views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
+      views::Widget::InitParams::CLIENT_OWNS_WIDGET,
       views::Widget::InitParams::TYPE_WINDOW);
-  params.delegate = self;
+  params.delegate = self->delegate_.get();
   params.bounds = gfx::Rect(0, 0, 1280, 800);
   params.wm_class_name = "velocity";
   params.wm_class_class = "Velocity";
@@ -83,7 +87,7 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
 // static
 void VelocityWindow::CloseAll() {
   auto copy = Windows();
-  for (auto* w : copy) w->widget_->CloseNow();
+  for (auto* w : copy) delete w;
 }
 
 VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
@@ -91,13 +95,16 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
       web_contents_(std::move(contents)) {
   Windows().push_back(this);
   web_contents_->SetDelegate(this);
-  SetTitle(u"VELOCITY");
-  SetCanResize(true);
-  SetCanMaximize(true);
-  SetCanMinimize(true);
-  SetBackground(views::CreateSolidBackground(kCharcoal));
 
-  auto* layout = SetLayoutManager(std::make_unique<views::FlexLayout>());
+  delegate_ = std::make_unique<views::WidgetDelegate>();
+  delegate_->SetTitle(u"VELOCITY");
+  delegate_->SetHasWindowSizeControls(true);
+  delegate_->RegisterWindowClosingCallback(base::BindOnce(
+      &VelocityWindow::OnWindowClosing, weak_factory_.GetWeakPtr()));
+  auto* root = delegate_->SetContentsView(std::make_unique<views::View>());
+  root->SetBackground(views::CreateSolidBackground(kCharcoal));
+
+  auto* layout = root->SetLayoutManager(std::make_unique<views::FlexLayout>());
   layout->SetOrientation(views::LayoutOrientation::kVertical);
 
   auto toolbar = std::make_unique<views::FlexLayoutView>();
@@ -132,9 +139,9 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
       views::kFlexBehaviorKey,
       views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
                                views::MaximumFlexSizeRule::kUnbounded));
-  AddChildView(std::move(toolbar));
+  root->AddChildView(std::move(toolbar));
 
-  web_view_ = AddChildView(
+  web_view_ = root->AddChildView(
       std::make_unique<views::WebView>(web_contents_->GetBrowserContext()));
   web_view_->SetWebContents(web_contents_.get());
   web_view_->SetProperty(
@@ -145,8 +152,15 @@ VelocityWindow::VelocityWindow(std::unique_ptr<content::WebContents> contents)
 }
 
 VelocityWindow::~VelocityWindow() {
+  weak_factory_.InvalidateWeakPtrs();
   std::erase(Windows(), this);
   web_view_->SetWebContents(nullptr);
+  web_view_ = nullptr;
+  omnibox_ = nullptr;
+  back_ = nullptr;
+  forward_ = nullptr;
+  widget_.reset();  // destroys the views tree
+  delegate_.reset();
   Observe(nullptr);
   web_contents_.reset();
   if (Windows().empty() && QuitClosure()) std::move(QuitClosure()).Run();
@@ -167,7 +181,7 @@ void VelocityWindow::UpdateToolbar() {
   if (!omnibox_->HasFocus())
     omnibox_->SetText(base::UTF8ToUTF16(web_contents_->GetVisibleURL().spec()));
   std::u16string title = web_contents_->GetTitle();
-  SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
+  delegate_->SetTitle(title.empty() ? u"VELOCITY" : title + u" — VELOCITY");
 }
 
 void VelocityWindow::NavigationStateChanged(content::WebContents*,
@@ -197,6 +211,12 @@ bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
   return false;
 }
 
-void VelocityWindow::WindowClosing() {}
+void VelocityWindow::OnWindowClosing() {
+  // Native window is going away; delete ourselves once the stack unwinds.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<VelocityWindow> w) { delete w.get(); },
+                     weak_factory_.GetWeakPtr()));
+}
 
 }  // namespace velocity

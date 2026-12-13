@@ -2,4 +2,10 @@
 
 ## Unreleased
 - Phase 0 architecture and docs.
-- Initial Content API embedder sources (not yet compiled).
+- First working build of the Content API embedder on Chromium 159.0.8154.58.
+- Fixed for current Chromium API: const GetPath, scoped_refptr resource bytes,
+  WidgetDelegate (WidgetDelegateView is restricted), LanguageTag locale.
+- Own ViewsDelegate/LayoutProvider and velocity.pak (no test-only deps).
+- Security guard now scoped to the browser process (child processes legitimately
+  receive internal switches such as --no-zygote-sandbox).
+- Build/fetch monitor app (Qt).

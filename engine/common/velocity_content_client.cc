@@ -15,7 +15,8 @@ std::string_view VelocityContentClient::GetDataResource(
       resource_id, scale);
 }
 
-base::RefCountedMemory* VelocityContentClient::GetDataResourceBytes(
+scoped_refptr<base::RefCountedMemory>
+VelocityContentClient::GetDataResourceBytes(
     int resource_id) {
   return ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(
       resource_id);

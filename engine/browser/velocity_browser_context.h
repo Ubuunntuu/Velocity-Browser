@@ -14,7 +14,7 @@ class VelocityBrowserContext : public content::BrowserContext {
   VelocityBrowserContext(const base::FilePath& path, bool off_the_record);
   ~VelocityBrowserContext() override;
 
-  base::FilePath GetPath() override;
+  base::FilePath GetPath() const override;
   bool IsOffTheRecord() override;
   std::unique_ptr<content::ZoomLevelDelegate> CreateZoomLevelDelegate(
       const base::FilePath&) override;

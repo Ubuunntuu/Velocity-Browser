@@ -15,10 +15,6 @@ std::string VelocityContentBrowserClient::GetUserAgent() {
   return embedder_support::GetUserAgent();
 }
 
-std::string VelocityContentBrowserClient::GetApplicationLocale() {
-  return "en-US";
-}
-
 std::string VelocityContentBrowserClient::GetAcceptLangs(
     content::BrowserContext*) {
   return "en-US,en";

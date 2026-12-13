@@ -15,9 +15,14 @@ VelocityMainDelegate::VelocityMainDelegate() = default;
 VelocityMainDelegate::~VelocityMainDelegate() = default;
 
 std::optional<int> VelocityMainDelegate::BasicStartupComplete() {
-  // Refuse to start if anything on the command line weakens Chromium security.
+  // Refuse to start if the *user-supplied* browser command line weakens
+  // Chromium security. Child processes (--type=...) are launched by Chromium
+  // itself with internal switches (e.g. the unsandboxed zygote that spawns
+  // the GPU/utility processes gets --no-zygote-sandbox); policing those would
+  // break process launch without adding protection.
+  const base::CommandLine& cl = *base::CommandLine::ForCurrentProcess();
   std::string bad;
-  if (!IsCommandLineSecure(*base::CommandLine::ForCurrentProcess(), &bad)) {
+  if (!cl.HasSwitch("type") && !IsCommandLineSecure(cl, &bad)) {
     LOG(ERROR) << "VELOCITY refuses insecure switch: --" << bad;
     return 1;
   }

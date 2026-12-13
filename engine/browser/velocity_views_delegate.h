@@ -1,6 +1,9 @@
 #ifndef VELOCITY_BROWSER_VELOCITY_VIEWS_DELEGATE_H_
 #define VELOCITY_BROWSER_VELOCITY_VIEWS_DELEGATE_H_
 
+#include <memory>
+
+#include "ui/views/layout/layout_provider.h"
 #include "ui/views/views_delegate.h"
 
 namespace velocity {
@@ -16,6 +19,12 @@ class VelocityViewsDelegate : public views::ViewsDelegate {
   void OnBeforeWidgetInit(
       views::Widget::InitParams* params,
       views::internal::NativeWidgetDelegate* delegate) override;
+
+ private:
+  // Global provider of fonts/spacing for all Views (TypographyProvider etc.).
+  // Must exist before any views::View that queries typography is created.
+  std::unique_ptr<views::LayoutProvider> layout_provider_ =
+      std::make_unique<views::LayoutProvider>();
 };
 
 }  // namespace velocity

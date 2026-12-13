@@ -14,7 +14,7 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   ShutdownStoragePartitions();
 }
 
-base::FilePath VelocityBrowserContext::GetPath() { return path_; }
+base::FilePath VelocityBrowserContext::GetPath() const { return path_; }
 bool VelocityBrowserContext::IsOffTheRecord() { return off_the_record_; }
 
 std::unique_ptr<content::ZoomLevelDelegate>

@@ -46,7 +46,10 @@ executable("velocity") {
     ":velocity_lib",
     "//content/public/app",
   ]
-  data_deps = [ ":pak" ]
+  data_deps = [
+    ":pak",
+    "//tools/v8_context_snapshot",  # v8_context_snapshot.bin for Blink
+  ]
 }
 
 test("velocity_unittests") {

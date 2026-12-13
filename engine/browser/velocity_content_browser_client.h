@@ -9,7 +9,6 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
   std::unique_ptr<content::BrowserMainParts> CreateBrowserMainParts(
       bool is_integration_test) override;
   std::string GetUserAgent() override;
-  std::string GetApplicationLocale() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
 };
 }  // namespace velocity
