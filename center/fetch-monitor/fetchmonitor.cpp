@@ -26,9 +26,9 @@ void FetchMonitor::poll() {
     du_.start("du", {"-sk", root_});  // async; skipped if previous run is still going
 
   // Is the bootstrap script still alive?
-  if (state_ == "running") {
+  if (state_ != "finished") {
     QProcess p; p.start("pgrep", {"-f", "bootstrap_chromium.sh"}); p.waitForFinished(1000);
-    if (p.exitCode() != 0) state_ = "stopped";
+    state_ = p.exitCode() == 0 ? "running" : "stopped";  // recovers when restarted
   }
   emit changed();
 }
@@ -55,8 +55,8 @@ void FetchMonitor::readLog() {
   if (!f.open(QIODevice::ReadOnly)) { stage_ = "Log not found: " + log_; return; }
   if (f.size() > 8192) f.seek(f.size() - 8192);
   const QString tail = QString::fromUtf8(f.readAll());
-  if (tail.contains(QRegularExpression("^done\\.", QRegularExpression::MultilineOption)))
-    state_ = "finished";
+  state_ = tail.contains(QRegularExpression("^done\\.", QRegularExpression::MultilineOption))
+               ? "finished" : (state_ == "finished" ? "running" : state_);
   const QStringList lines = tail.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
   for (int i = lines.size() - 1; i >= 0; --i) {
     QString l = lines[i].trimmed();
