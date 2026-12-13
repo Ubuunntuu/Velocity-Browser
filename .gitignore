@@ -1,0 +1,5 @@
+out/
+*.swp
+.claude/settings.local.json
+target/
+build/

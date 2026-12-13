@@ -1,0 +1,13 @@
+# Developer build: fast incremental links, usable symbols, release-speed code.
+is_debug = false
+is_component_build = true
+symbol_level = 1
+dcheck_always_on = true
+enable_nacl = false
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+use_ozone = true
+ozone_platform_wayland = true
+ozone_platform_x11 = true
+concurrent_links = 2
+# Never set: is_cfi=false overrides, use_sandbox=false, etc. Security defaults stay on.

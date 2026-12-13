@@ -1,0 +1,61 @@
+# VELOCITY Content API embedder. Lives at //velocity inside the Chromium tree.
+import("//build/config/features.gni")
+import("//testing/test.gni")
+
+source_set("velocity_lib") {
+  sources = [
+    "app/velocity_main_delegate.cc",
+    "app/velocity_main_delegate.h",
+    "browser/velocity_browser_context.cc",
+    "browser/velocity_browser_context.h",
+    "browser/velocity_browser_main_parts.cc",
+    "browser/velocity_browser_main_parts.h",
+    "browser/velocity_content_browser_client.cc",
+    "browser/velocity_content_browser_client.h",
+    "browser/velocity_window.cc",
+    "browser/velocity_window.h",
+    "common/security_flags.cc",
+    "common/security_flags.h",
+    "common/velocity_content_client.cc",
+    "common/velocity_content_client.h",
+  ]
+  deps = [
+    "//base",
+    "//components/embedder_support",
+    "//content/public/app",
+    "//content/public/browser",
+    "//content/public/common",
+    "//content/public/renderer",
+    "//net",
+    "//ui/aura",
+    "//ui/base",
+    "//ui/display",
+    "//ui/views",
+    "//ui/views/controls/webview",
+    "//ui/views:test_support",  # DesktopTestViewsDelegate; replace in Phase 7
+    "//ui/wm",
+    "//url",
+  ]
+}
+
+executable("velocity") {
+  sources = [ "app/velocity_main.cc" ]
+  deps = [
+    ":velocity_lib",
+    "//content/public/app",
+  ]
+  data_deps = [ "//content/shell:pak" ]  # reuse content resources pak for milestone 1
+}
+
+test("velocity_unittests") {
+  sources = [
+    "browser/omnibox_unittest.cc",
+    "common/security_flags_unittest.cc",
+  ]
+  deps = [
+    ":velocity_lib",
+    "//base/test:run_all_unittests",
+    "//url",
+    "//testing/gtest",
+  ]
+}
