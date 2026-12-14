@@ -8,6 +8,7 @@ namespace velocity::icons {
 
 extern const gfx::VectorIcon kStarOutline;  // not bookmarked
 extern const gfx::VectorIcon kStarSolid;    // bookmarked (same geometry)
+extern const gfx::VectorIcon kSplitScreen;  // two panes side by side
 
 }  // namespace velocity::icons
 

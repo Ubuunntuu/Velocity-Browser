@@ -31,7 +31,14 @@ constexpr PathElement kStarSolidPath[] = {
     1.6f,              VELOCITY_STAR_PATH};
 #undef VELOCITY_STAR_PATH
 
+// Rounded window outline with a vertical divider.
+constexpr PathElement kSplitScreenPath[] = {
+    CANVAS_DIMENSIONS, 24, STROKE, 1.6f, gfx::ROUND_RECT, 3.5f, 5.5f, 17.0f,
+    13.0f, 2.5f, gfx::NEW_PATH, STROKE, 1.6f, MOVE_TO, 12.0f, 5.5f,
+    LINE_TO, 12.0f, 18.5f};
+
 constexpr gfx::VectorIconRep kStarOutlineRep[] = {{kStarOutlinePath}};
+constexpr gfx::VectorIconRep kSplitScreenRep[] = {{kSplitScreenPath}};
 constexpr gfx::VectorIconRep kStarSolidRep[] = {{kStarSolidPath}};
 
 }  // namespace
@@ -42,5 +49,9 @@ const gfx::VectorIcon kStarOutline(kStarOutlineRep,
 const gfx::VectorIcon kStarSolid(kStarSolidRep,
                                  std::size(kStarSolidRep),
                                  "velocity_star_solid");
+
+const gfx::VectorIcon kSplitScreen(kSplitScreenRep,
+                                   std::size(kSplitScreenRep),
+                                   "velocity_split_screen");
 
 }  // namespace velocity::icons

@@ -35,6 +35,7 @@ struct TabInfo {
   // Stable identity of the tab (its WebContents). Lets an in-flight close
   // animation find its tab even if other tabs open or close meanwhile.
   uintptr_t id = 0;  // identity token only; never dereferenced
+  bool paired = false;  // one half of the split screen
 };
 
 // Horizontal tab strip: one view per tab plus a "+" button. Tabs share the

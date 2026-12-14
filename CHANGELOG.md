@@ -63,3 +63,7 @@
 - Fixed: SIGTERM/SIGINT/SIGHUP (logout, system shutdown, kill) killed
   VELOCITY instantly; it now closes its windows normally and saves first.
   Profile list and settings changes are written immediately.
+- Split screen (Ctrl+\ or the toolbar button): two tabs side by side with a
+  draggable divider; the toolbar follows the clicked half.
+- Test scripts run their hidden KWin sessions on a private D-Bus; sharing the
+  desktop bus had deactivated the real KWin's global shortcuts (Alt+Tab).

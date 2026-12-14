@@ -26,7 +26,10 @@ for i in $(seq 0 "$RUNS"); do
     "$REPO/scripts/bench/session.sh" "$BIN" "$URL" "$profile" \
     "$OUT/run$i.log" "$OUT/result$i" > "$launcher"
   chmod +x "$launcher"
-  timeout 90 kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+  # Private D-Bus: the hidden KWin must never touch the desktop session bus
+  # (it would register, then on exit deactivate, the real KWin shortcuts
+  # such as Alt+Tab).
+  timeout 90 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$launcher" >/dev/null 2>&1 || true
   line=$(tail -1 "$OUT/result$i" 2>/dev/null || echo "NA 0 0 0")
   [[ -n "${BENCH_DETAIL:-}" ]] && grep '^detail' "$OUT/result$i" | sed 's/^detail/    /' || true

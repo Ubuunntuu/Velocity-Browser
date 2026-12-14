@@ -18,7 +18,10 @@
 #include "ui/content_accelerators/accelerator_util.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/views/background.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/webview/webview.h"
@@ -45,6 +48,7 @@
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
+#include "velocity/browser/split_divider.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/ui_style.h"
@@ -60,6 +64,7 @@ enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
   kShowDownloads, kReopenClosedTab, kNewWindow, kNewPrivateWindow,
+  kToggleSplit,
   kReload, kBack, kForward,
 };
 
@@ -101,11 +106,52 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_T, kCtrlShift, Command::kReopenClosedTab},
     {ui::VKEY_N, kCtrl, Command::kNewWindow},
     {ui::VKEY_N, kCtrlShift, Command::kNewPrivateWindow},
+    {ui::VKEY_OEM_5, kCtrl, Command::kToggleSplit},  // Ctrl+Backslash
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
     {ui::VKEY_RIGHT, ui::EF_ALT_DOWN, Command::kForward},
 };
+
+// Holds the page view(s). Alone: the main WebView fills it. Split: left
+// page | divider | right page, the left taking `ratio` of the width.
+class PageArea : public views::View {
+  METADATA_HEADER(PageArea, views::View)
+
+ public:
+  void SetViews(views::View* left, views::View* divider, views::View* right) {
+    left_ = left;
+    divider_ = divider;
+    right_ = right;
+  }
+  void SetRatio(float ratio) {
+    ratio_ = ratio;
+    InvalidateLayout();
+  }
+
+  void Layout(PassKey) override {
+    const gfx::Rect area = GetContentsBounds();
+    if (!right_->GetVisible()) {
+      left_->SetBoundsRect(area);
+      return;
+    }
+    const int div = divider_->GetPreferredSize().width();
+    const int left_w = static_cast<int>((area.width() - div) * ratio_);
+    left_->SetBounds(area.x(), area.y(), left_w, area.height());
+    divider_->SetBounds(area.x() + left_w, area.y(), div, area.height());
+    right_->SetBounds(area.x() + left_w + div, area.y(),
+                      area.width() - left_w - div, area.height());
+  }
+
+ private:
+  raw_ptr<views::View> left_ = nullptr;
+  raw_ptr<views::View> divider_ = nullptr;
+  raw_ptr<views::View> right_ = nullptr;
+  float ratio_ = 0.5f;
+};
+
+BEGIN_METADATA(PageArea)
+END_METADATA
 
 const Shortcut* FindShortcut(const ui::Accelerator& accelerator) {
   for (const Shortcut& s : kShortcuts) {
@@ -202,7 +248,7 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
   if (shown.is_empty() || shown.IsAboutBlank()) {
     self->FocusOmnibox();
   } else {
-    self->web_view_->RequestFocus();
+    self->ActiveWebView()->RequestFocus();
   }
   ProfileManager::Get()->OnWindowsChanged(
       static_cast<VelocityBrowserContext*>(ctx), /*opened=*/true);
@@ -383,6 +429,13 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   // Placeholder names the chosen search engine; set in OnSearchEngineChanged().
   omnibox_->SetProperty(views::kMarginsKey, gfx::Insets::VH(0, 6));
   bar->SetFlexForView(omnibox_, 1);  // omnibox takes the toolbar's spare width
+  toolbar->AddChildView(style::MakeIconButton(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) w->ToggleSplit();
+          },
+          weak),
+      icons::kSplitScreen, u"Split screen (Ctrl+\\)"));
   star_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
@@ -468,9 +521,25 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
     UpdateDownloadsButton();
   }
 
-  web_view_ = root->AddChildView(
+  auto page_area = std::make_unique<PageArea>();
+  page_area->SetBackground(views::CreateSolidBackground(palette.frame));
+  web_view_ = page_area->AddChildView(
       std::make_unique<views::WebView>(browser_context_));
-  layout->SetFlexForView(web_view_, 1);  // page takes the window's spare height
+  divider_ = page_area->AddChildView(std::make_unique<SplitDivider>(
+      base::BindRepeating(&VelocityWindow::OnDividerDragged,
+                          base::Unretained(this)),
+      base::BindRepeating(
+          [](VelocityWindow* w) {
+            static_cast<PageArea*>(w->page_area_.get())->SetRatio(0.5f);
+          },
+          base::Unretained(this))));
+  split_view_ = page_area->AddChildView(
+      std::make_unique<views::WebView>(browser_context_));
+  divider_->SetVisible(false);
+  split_view_->SetVisible(false);
+  page_area->SetViews(web_view_, divider_, split_view_);
+  page_area_ = root->AddChildView(std::move(page_area));
+  layout->SetFlexForView(page_area_, 1);  // pages take the spare height
 }
 
 VelocityWindow::~VelocityWindow() {
@@ -487,7 +556,11 @@ VelocityWindow::~VelocityWindow() {
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
   web_view_->SetWebContents(nullptr);
+  split_view_->SetWebContents(nullptr);
   web_view_ = nullptr;
+  split_view_ = nullptr;
+  divider_ = nullptr;
+  page_area_ = nullptr;
   tab_strip_ = nullptr;
   toolbar_ = nullptr;
   bookmark_bar_ = nullptr;
@@ -553,7 +626,7 @@ void VelocityWindow::SelectTab(size_t index) {
   active_index_ = index;
   // Restored tabs load on first show (no-op for tabs that already loaded).
   tabs_[index]->GetController().LoadIfNecessary();
-  web_view_->SetWebContents(tabs_[index].get());
+  UpdatePageViews();
   omnibox_edited_ = false;  // unsent edits belong to the tab we left
   UpdateToolbar();
   UpdateTabStrip();
@@ -561,7 +634,7 @@ void VelocityWindow::SelectTab(size_t index) {
   if (url.is_empty() || url.IsAboutBlank()) {
     FocusOmnibox();
   } else {
-    web_view_->RequestFocus();
+    ActiveWebView()->RequestFocus();
   }
   if (auto* store = session_store()) store->MarkDirty();
 }
@@ -584,13 +657,18 @@ void VelocityWindow::CloseTab(size_t index) {
   }
   const bool was_active = index == active_index_;
   const size_t next = ActiveIndexAfterClose(index, active_index_, tabs_.size());
-  if (was_active) web_view_->SetWebContents(nullptr);
+  if (InSplit(index)) split_.reset();  // closing either half ends the split
+  for (views::WebView* view : {web_view_.get(), split_view_.get()}) {
+    if (view->web_contents() == tabs_[index].get())
+      view->SetWebContents(nullptr);
+  }
   std::unique_ptr<content::WebContents> doomed = std::move(tabs_[index]);
   tabs_.erase(tabs_.begin() + index);
   active_index_ = next;
   if (was_active) {
     SelectTab(next);
   } else {
+    UpdatePageViews();  // the split may have ended
     UpdateTabStrip();
   }
   if (auto* store = session_store()) store->MarkDirty();
@@ -744,6 +822,78 @@ void VelocityWindow::OpenURL(const GURL& url,
                  {});
 }
 
+uintptr_t VelocityWindow::IdOf(size_t index) const {
+  return index < tabs_.size() ? reinterpret_cast<uintptr_t>(tabs_[index].get())
+                              : 0;
+}
+
+bool VelocityWindow::InSplit(size_t index) const {
+  const uintptr_t id = IdOf(index);
+  return split_ && id && (split_->first == id || split_->second == id);
+}
+
+views::WebView* VelocityWindow::ActiveWebView() {
+  return split_view_->GetVisible() &&
+                 split_view_->web_contents() == active()
+             ? split_view_.get()
+             : web_view_.get();
+}
+
+void VelocityWindow::UpdatePageViews() {
+  content::WebContents* left = active();
+  content::WebContents* right = nullptr;
+  if (InSplit(active_index_)) {
+    for (const auto& tab : tabs_) {
+      const auto id = reinterpret_cast<uintptr_t>(tab.get());
+      if (id == split_->first) left = tab.get();
+      if (id == split_->second) right = tab.get();
+    }
+  }
+  // A WebContents can be shown by one view at a time: detach first.
+  if (web_view_->web_contents() != left) web_view_->SetWebContents(nullptr);
+  if (split_view_->web_contents() != right)
+    split_view_->SetWebContents(nullptr);
+  web_view_->SetWebContents(left);
+  split_view_->SetWebContents(right);
+  if (right) right->GetController().LoadIfNecessary();
+
+  const bool split = right != nullptr;
+  split_view_->SetVisible(split);
+  divider_->SetVisible(split);
+  // Thin outline marks the active half.
+  for (views::WebView* view : {web_view_.get(), split_view_.get()}) {
+    if (!split) {
+      view->SetBorder(nullptr);
+      continue;
+    }
+    view->SetBorder(views::CreateSolidBorder(
+        2, view->web_contents() == active() ? style::kAccent
+                                            : SkColorSetARGB(0, 0, 0, 0)));
+  }
+  page_area_->InvalidateLayout();
+}
+
+void VelocityWindow::ToggleSplit() {
+  if (split_) {
+    split_.reset();  // back to one page: the active half stays
+  } else {
+    if (tabs_.size() == 1)  // nothing to pair with: open a new tab
+      AddTab(NewContents(), 1, /*foreground=*/false);
+    const size_t other = active_index_ + 1 < tabs_.size() ? active_index_ + 1
+                                                          : active_index_ - 1;
+    // Left/right follow tab-strip order.
+    split_ = {IdOf(std::min(active_index_, other)),
+              IdOf(std::max(active_index_, other))};
+  }
+  SelectTab(active_index_);
+}
+
+void VelocityWindow::OnDividerDragged(int x) {
+  if (page_area_->width() <= 0) return;
+  static_cast<PageArea*>(page_area_.get())
+      ->SetRatio(ClampSplitRatio(static_cast<float>(x) / page_area_->width()));
+}
+
 void VelocityWindow::FocusOmnibox() {
   omnibox_->RequestFocus();
   omnibox_->SelectAll(false);
@@ -757,7 +907,7 @@ void VelocityWindow::Navigate(const std::string& text) {
   p.transition_type = ui::PAGE_TRANSITION_TYPED;
   omnibox_edited_ = false;
   active()->GetController().LoadURLWithParams(p);
-  web_view_->RequestFocus();
+  ActiveWebView()->RequestFocus();
 }
 
 void VelocityWindow::UpdateToolbar() {
@@ -795,8 +945,9 @@ void VelocityWindow::UpdateTabStrip() {
     std::u16string title = wc->GetTitle();
     const GURL& url = wc->GetVisibleURL();
     if (url.is_empty() || url.IsAboutBlank()) title.clear();  // "New Tab"
-    infos.push_back({title, wc->IsLoading(),
-                     reinterpret_cast<uintptr_t>(wc.get())});
+    const uintptr_t id = reinterpret_cast<uintptr_t>(wc.get());
+    infos.push_back({title, wc->IsLoading(), id,
+                     split_ && (split_->first == id || split_->second == id)});
   }
   tab_strip_->SetTabs(infos, active_index_);
 }
@@ -849,6 +1000,9 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 Create(ProfileManager::Get()->GetOrCreatePrivate(
                            w->original_profile()),
                        GURL());
+                break;
+              case Command::kToggleSplit:
+                w->ToggleSplit();
                 break;
               case Command::kReopenClosedTab:
                 w->ReopenClosedTab();
@@ -986,6 +1140,13 @@ void VelocityWindow::ContentsMouseEvent(content::WebContents* source,
   // The mouse is over the page, so no button in the window chrome can be
   // hovered. (The page is a separate native child window, so the chrome does
   // not always receive the mouse-exit event.)
+  // Split: clicking the inactive half makes it the active tab (address bar,
+  // back/forward and star follow it).
+  if (event.type() == ui::EventType::kMousePressed && source != active()) {
+    int i = IndexOf(source);
+    if (i >= 0 && InSplit(static_cast<size_t>(i)))
+      SelectTab(static_cast<size_t>(i));
+  }
   if (event.type() == ui::EventType::kMouseMoved ||
       event.type() == ui::EventType::kMouseEntered) {
     style::ClearHover(tab_strip_);
@@ -1016,7 +1177,7 @@ bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
   }
   if (e.key_code() == ui::VKEY_ESCAPE && active()) {  // revert edits
     omnibox_edited_ = false;
-    web_view_->RequestFocus();
+    ActiveWebView()->RequestFocus();
     UpdateToolbar();
     return true;
   }

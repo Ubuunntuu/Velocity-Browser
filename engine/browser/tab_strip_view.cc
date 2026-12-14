@@ -69,10 +69,12 @@ class TabView : public views::View {
       title_->SetText(title);
       title_->SetTooltipText(title);
     }
-    if (active_ != active || first_update_) {
+    if (active_ != active || paired_ != info.paired || first_update_) {
       active_ = active;
+      paired_ = info.paired;
       first_update_ = false;
-      title_->SetEnabledColor(active ? style::kText : style::kTextMuted);
+      title_->SetEnabledColor(active || paired_ ? style::kText
+                                                : style::kTextMuted);
       UpdateBackground();
     }
   }
@@ -105,7 +107,11 @@ class TabView : public views::View {
 
   void UpdateBackground() {
     const style::Palette& p = strip_->palette();
-    SkColor color = active_ ? p.toolbar : hovered_ ? p.tab_hover : p.tab_idle;
+    // The other half of a split reads as "also open" (between idle and
+    // active).
+    SkColor color = active_                 ? p.toolbar
+                    : paired_ || hovered_   ? p.tab_hover
+                                            : p.tab_idle;
     // Rounded top, square bottom: the active tab flows into the toolbar.
     SetBackground(views::CreateRoundedRectBackground(
         color, /*top_radius=*/kTabRadius, /*bottom_radius=*/0.0f));
@@ -119,6 +125,7 @@ class TabView : public views::View {
   raw_ptr<views::ImageButton> close_ = nullptr;
   bool active_ = false;
   bool hovered_ = false;
+  bool paired_ = false;
   bool first_update_ = true;
 };
 

@@ -13,7 +13,8 @@ cat > "$OUT/session.sh" <<EOS
 echo \$? > "$OUT/status"; date +%s%3N > "$OUT/exit_ms"
 EOS
 chmod +x "$OUT/session.sh"
-timeout 60 kwin_wayland --virtual --width 1024 --height 700 --no-lockscreen \
+# Private D-Bus: never touch the desktop session bus (see bench.sh).
+timeout 60 dbus-run-session -- kwin_wayland --virtual --width 1024 --height 700 --no-lockscreen \
   --exit-with-session "$OUT/session.sh" >/dev/null 2>&1 || true
 # window.close() fires 2.5 s after first paint; measure from there to exit.
 paint=$(grep -oE "unix_ms=[0-9]+" "$OUT/run.log" | grep -oE "[0-9]+" | head -1)

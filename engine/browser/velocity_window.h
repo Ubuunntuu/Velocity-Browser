@@ -8,7 +8,9 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include <optional>
 #include <set>
+#include <utility>
 
 #include "components/bookmarks/browser/base_bookmark_model_observer.h"
 #include "components/download/public/common/download_item.h"
@@ -148,6 +150,13 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Opens chrome://<host>/ or switches to a tab already showing it.
   void ShowInternalPage(const char* host);
   void ReopenClosedTab();  // Ctrl+Shift+T
+  // Split screen (Ctrl+\): active tab side by side with its neighbour.
+  void ToggleSplit();
+  void UpdatePageViews();  // which tab(s) the page area shows
+  views::WebView* ActiveWebView();
+  uintptr_t IdOf(size_t index) const;
+  bool InSplit(size_t index) const;
+  void OnDividerDragged(int x);
   PrefService* prefs();
   VelocityBrowserContext* original_profile();
   void UpdateProfileUI();  // avatar + title after profile changes
@@ -191,7 +200,13 @@ class VelocityWindow : public content::WebContentsDelegate,
   views::ViewTracker downloads_bubble_;  // set while the bubble is open
   // Downloads for which the "Keep or discard?" bubble was already shown.
   std::set<std::string> prompted_dangerous_;
-  raw_ptr<views::WebView> web_view_ = nullptr;
+  raw_ptr<views::WebView> web_view_ = nullptr;    // left / only page
+  raw_ptr<views::WebView> split_view_ = nullptr;  // right page in a split
+  raw_ptr<views::View> divider_ = nullptr;
+  raw_ptr<views::View> page_area_ = nullptr;
+  // The split pair (tab ids, left then right); kept while you visit other
+  // tabs, shown whenever one of the two is active.
+  std::optional<std::pair<uintptr_t, uintptr_t>> split_;
   raw_ptr<views::Textfield> omnibox_ = nullptr;
   raw_ptr<views::ImageButton> back_ = nullptr;
   raw_ptr<views::ImageButton> forward_ = nullptr;
