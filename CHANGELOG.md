@@ -102,3 +102,7 @@
   older session files still load).
 - Clearing browsing history now also forgets recently closed tabs from that
   time range, so Ctrl+Shift+T can't bring them back.
+- HTTPS-only mode (on by default): http sites load securely, with a warning
+  page before any connection that can't be secured. Local and home-network
+  addresses are left alone.
+- Third-party cookies are blocked by default (Settings › Privacy).

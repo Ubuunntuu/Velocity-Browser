@@ -7,6 +7,10 @@
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
 #include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/https_only_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/velocity_browser_main_parts.h"
@@ -50,6 +54,34 @@ void VelocityContentBrowserClient::OverrideWebPreferences(
   web_prefs->preferred_color_scheme =
       light ? blink::mojom::PreferredColorScheme::kLight
             : blink::mojom::PreferredColorScheme::kDark;
+}
+
+void VelocityContentBrowserClient::ConfigureNetworkContextParams(
+    content::BrowserContext* context,
+    bool in_memory,
+    const base::FilePath& relative_partition_path,
+    network::mojom::NetworkContextParams* network_context_params,
+    cert_verifier::mojom::CertVerifierCreationParams*
+        cert_verifier_creation_params) {
+  ContentBrowserClient::ConfigureNetworkContextParams(
+      context, in_memory, relative_partition_path, network_context_params,
+      cert_verifier_creation_params);
+  network_context_params->cookie_manager_params =
+      network::mojom::CookieManagerParams::New();
+  // Settings may still be loading for a profile opened at runtime: block
+  // until they say otherwise (the live toggle applies the real value).
+  PrefService* prefs =
+      static_cast<VelocityBrowserContext*>(context)->prefs();
+  network_context_params->cookie_manager_params->block_third_party_cookies =
+      !prefs ||
+      prefs->GetInitializationStatus() ==
+          PrefService::INITIALIZATION_STATUS_WAITING ||
+      prefs->GetBoolean(prefs::kBlockThirdPartyCookies);
+}
+
+void VelocityContentBrowserClient::CreateThrottlesForNavigation(
+    content::NavigationThrottleRegistry& registry) {
+  HttpsOnlyThrottle::MaybeAdd(registry);
 }
 
 }  // namespace velocity

@@ -177,6 +177,12 @@ VelocityBrowserContext* ProfileManager::GetOrCreatePrivate(
   return slot.get();
 }
 
+VelocityBrowserContext* ProfileManager::GetPrivateIfExists(
+    VelocityBrowserContext* parent) {
+  auto it = private_.find(parent->original());
+  return it == private_.end() ? nullptr : it->second.get();
+}
+
 namespace {
 
 // Opens `context`'s windows: its saved tabs if the profile restores on

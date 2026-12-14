@@ -59,6 +59,8 @@ class ProfileManager {
   // Loads (or returns) the profile in `dir`; null if it isn't listed.
   VelocityBrowserContext* GetOrLoad(std::string_view dir);
   VelocityBrowserContext* GetOrCreatePrivate(VelocityBrowserContext* parent);
+  // Null if `parent` has no private windows open.
+  VelocityBrowserContext* GetPrivateIfExists(VelocityBrowserContext* parent);
 
   // Brings the profile's window forward, or opens it (restoring its saved
   // tabs if its startup setting says so). `url` opens as an extra tab.

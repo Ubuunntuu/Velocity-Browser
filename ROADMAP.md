@@ -88,5 +88,12 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - Security note: on NVIDIA/Linux the GPU process runs without seccomp-BPF (driver threads start before the sandbox; `--gpu-sandbox-start-early` makes the driver crash on `alarm`). Same as stock Chromium; renderers verified `Seccomp: 2`. A fix needs a Chromium sandbox-policy patch (not allowed); the page explains it
 - ⬜ Startup optimization · web benchmarks (after the release build)
 
-## Phase 4–8
+## Phase 4 — privacy (in progress)
+- ✅ HTTPS-only mode (Settings › Privacy, default on): top-level http navigations load as https; if that fails (no https, cert error, https→http redirect), or the URL can't be upgraded (custom port, form POST), velocity://not-secure warns first (Go back / Continue to site — allowed per site until restart). Exempt: localhost/*.localhost, loopback/private IPs, single-label hosts, .local/.lan/.home.arpa/.internal/.test. Verified in a hidden session: example.com upgraded, neverssl.com warned, localhost untouched — user-confirmed 2026-12-14
+  - 79/79 tests pass · ⬜ no 3 s fallback timer for slow https (Chrome has one)
+- ✅ Third-party cookies blocked by default (network context CookieManagerParams; live toggle for the profile and its private windows) — user-confirmed 2026-12-14
+  - ⬜ Not verified end to end with a cross-site test page
+- ⬜ Tracker blocking · cookie management page · DNS-over-HTTPS · fingerprinting defenses
+
+## Phase 5–8
 ⬜ Not started — see spec §11.

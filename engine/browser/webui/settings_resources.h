@@ -86,6 +86,16 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
   </section>
 
   <section>
+    <h2>Privacy</h2>
+    <label class="toggle"><input type="checkbox" id="https_only">
+      <span>HTTPS-only mode<small>Load sites securely and warn before
+        connecting to one that isn't</small></span></label>
+    <label class="toggle"><input type="checkbox" id="block_third_party_cookies">
+      <span>Block third-party cookies<small>Stops sites from tracking you
+        across other sites. A few embedded logins or widgets may stop working</small></span></label>
+  </section>
+
+  <section>
     <h2>Clear browsing data</h2>
     <div class="row">
       <label for="range">Time range</label>
@@ -203,6 +213,12 @@ async function init() {
   showCustom(s.performance_profile);
   radioGroup('freeze_after_minutes', s.freeze_after_minutes, true);
   radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
+
+  for (const key of ['https_only', 'block_third_party_cookies']) {
+    const box = document.getElementById(key);
+    box.checked = s[key];
+    box.addEventListener('change', () => send('set', key, box.checked));
+  }
 
   const bar = document.getElementById('show_bookmarks_bar');
   bar.checked = s.show_bookmarks_bar;

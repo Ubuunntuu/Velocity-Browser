@@ -13,6 +13,18 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
   // velocity://<page> <-> internal WebUI page (see velocity_urls.h).
   void BrowserURLHandlerCreated(content::BrowserURLHandler* handler) override;
   // Applies the "website appearance" setting (prefers-color-scheme).
+  // Third-party cookie blocking (Settings › Privacy) for every profile's
+  // network context, private ones included.
+  void ConfigureNetworkContextParams(
+      content::BrowserContext* context,
+      bool in_memory,
+      const base::FilePath& relative_partition_path,
+      network::mojom::NetworkContextParams* network_context_params,
+      cert_verifier::mojom::CertVerifierCreationParams*
+          cert_verifier_creation_params) override;
+  // HTTPS-only mode.
+  void CreateThrottlesForNavigation(
+      content::NavigationThrottleRegistry& registry) override;
   void OverrideWebPreferences(content::WebContents* web_contents,
                               content::SiteInstance& main_frame_site,
                               blink::web_pref::WebPreferences* prefs) override;

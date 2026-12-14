@@ -16,6 +16,10 @@ TEST(Settings, OnlyKnownKeysAndValuesAccepted) {
   EXPECT_TRUE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(0)));
   EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(1)));
   EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value("30")));
+  EXPECT_TRUE(ValidateSetting(prefs::kHttpsOnly, base::Value(false)));
+  EXPECT_FALSE(ValidateSetting(prefs::kHttpsOnly, base::Value("off")));
+  EXPECT_TRUE(ValidateSetting(prefs::kBlockThirdPartyCookies, base::Value(true)));
+  EXPECT_FALSE(ValidateSetting(prefs::kBlockThirdPartyCookies, base::Value(0)));
   EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(1)));
   EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(0)));
   EXPECT_FALSE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(30)));

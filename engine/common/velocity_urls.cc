@@ -20,6 +20,7 @@ constexpr Page kPages[] = {
     {"downloads", "downloads"},     {"settings", "settings"},
     {"profiles", "profiles"},       {"performance", "performance"},
     {"gpu", "velocity-gpu"},
+    {"not-secure", "velocity-not-secure"},
 };
 
 bool Swap(GURL* url, std::string_view from_scheme, std::string_view to_scheme,

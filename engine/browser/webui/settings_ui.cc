@@ -26,6 +26,9 @@
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
+#include "velocity/browser/profile_manager.h"
+#include "content/public/browser/storage_partition.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "velocity/browser/velocity_window.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/settings_resources.h"
@@ -115,6 +118,9 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("startup", p->GetString(prefs::kStartup));
     d.Set("website_appearance", p->GetString(prefs::kWebsiteAppearance));
     d.Set("show_bookmarks_bar", p->GetBoolean(prefs::kShowBookmarksBar));
+    d.Set("https_only", p->GetBoolean(prefs::kHttpsOnly));
+    d.Set("block_third_party_cookies",
+          p->GetBoolean(prefs::kBlockThirdPartyCookies));
     d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));
     d.Set("freeze_after_minutes", p->GetInteger(prefs::kFreezeAfterMinutes));
     d.Set("performance_profile", p->GetString(prefs::kPerformanceProfile));
@@ -141,6 +147,20 @@ class SettingsHandler : public content::WebUIMessageHandler {
       context()->prefs()->CommitPendingWrite();  // rare; written in background
       // Profile changes apply now (energy-saving signal to page processes).
       if (auto* perf = PerformanceController::Get()) perf->Refresh();
+      if (pref == prefs::kBlockThirdPartyCookies) {
+        // Live, for this profile and its private windows (which share
+        // settings); new network contexts read the setting themselves.
+        VelocityBrowserContext* original = context()->original();
+        for (VelocityBrowserContext* c :
+             {original, ProfileManager::Get()
+                            ? ProfileManager::Get()->GetPrivateIfExists(original)
+                            : nullptr}) {
+          if (!c) continue;
+          c->GetDefaultStoragePartition()
+              ->GetCookieManagerForBrowserProcess()
+              ->BlockThirdPartyCookies(value->GetBool());
+        }
+      }
     }
     ResolveJavascriptCallback(args[0], base::Value(value.has_value()));
   }
