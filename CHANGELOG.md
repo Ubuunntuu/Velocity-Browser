@@ -74,3 +74,5 @@
 - Workspaces: named, colored groups of tabs per window, switched from a
   toolbar icon or Ctrl+Alt+Left/Right (Ctrl+Alt+N for a new one), saved with
   the session (session file format v2; older files load as one workspace).
+- Toolbar menus (workspaces, profiles, downloads) close when their button is
+  clicked again instead of reopening.

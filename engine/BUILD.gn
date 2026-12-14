@@ -9,6 +9,8 @@ source_set("velocity_lib") {
     "app/velocity_main_delegate.h",
     "browser/bookmark_bar_view.cc",
     "browser/bookmark_bar_view.h",
+    "browser/bubble_toggle.cc",
+    "browser/bubble_toggle.h",
     "browser/downloads_bubble.cc",
     "browser/downloads_bubble.h",
     "browser/history_tab_helper.cc",

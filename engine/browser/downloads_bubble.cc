@@ -290,14 +290,9 @@ END_METADATA
 
 }  // namespace
 
-void ShowDownloadsBubble(views::View* anchor,
-                         content::DownloadManager* manager,
-                         base::RepeatingClosure open_full_history,
-                         views::ViewTracker* tracker) {
-  if (tracker->view()) {  // already open: just refresh
-    RefreshDownloadsBubble(tracker);
-    return;
-  }
+views::View* ShowDownloadsBubble(views::View* anchor,
+                                 content::DownloadManager* manager,
+                                 base::RepeatingClosure open_full_history) {
   auto delegate = std::make_unique<views::BubbleDialogDelegate>(
       anchor, views::BubbleBorder::TOP_RIGHT);
   delegate->SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
@@ -308,14 +303,14 @@ void ShowDownloadsBubble(views::View* anchor,
   delegate->SetAccessibleTitle(u"Downloads");
   auto* contents = delegate->SetContentsView(
       std::make_unique<DownloadsBubbleView>(manager, std::move(open_full_history)));
-  tracker->SetView(contents);
   views::BubbleDialogDelegate::CreateBubbleDeprecated(
       std::move(delegate), views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET)
       ->Show();
+  return contents;
 }
 
-void RefreshDownloadsBubble(views::ViewTracker* tracker) {
-  if (auto* view = static_cast<DownloadsBubbleView*>(tracker->view()))
+void RefreshDownloadsBubble(views::View* bubble_contents) {
+  if (auto* view = static_cast<DownloadsBubbleView*>(bubble_contents))
     view->ScheduleRefresh();
 }
 

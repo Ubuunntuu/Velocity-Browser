@@ -39,6 +39,7 @@
 #include "ui/views/view_class_properties.h"
 #include "content/public/browser/page_navigator.h"
 #include "velocity/browser/bookmark_bar_view.h"
+#include "velocity/browser/bubble_toggle.h"
 #include "velocity/browser/downloads_bubble.h"
 #include "velocity/browser/workspaces_bubble.h"
 #include "velocity/browser/history_tab_helper.h"
@@ -507,7 +508,8 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   downloads_button_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
-            if (w) w->ShowDownloadsBubble();
+            if (w && w->downloads_toggle_.ShouldOpenOnClick())
+              w->ShowDownloadsBubble();
           },
           weak),
       vector_icons::kDownloadIcon, u"Downloads (Ctrl+J)"));
@@ -515,7 +517,10 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   workspace_button_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
-            if (w) ShowWorkspacesBubble(w->workspace_button_, w);
+            if (w && w->workspaces_toggle_.ShouldOpenOnClick()) {
+              w->workspaces_toggle_.Track(
+                  ShowWorkspacesBubble(w->workspace_button_, w));
+            }
           },
           weak),
       icons::kWorkspaces, u"Workspaces"));
@@ -528,14 +533,14 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
       vector_icons::kSettingsIcon, u"Settings"));
   avatar_ = toolbar->AddChildView(style::MakeAvatarButton(base::BindRepeating(
       [](base::WeakPtr<VelocityWindow> w) {
-        if (!w) return;
-        ShowProfilesBubble(
+        if (!w || !w->profiles_toggle_.ShouldOpenOnClick()) return;
+        w->profiles_toggle_.Track(ShowProfilesBubble(
             w->avatar_, w->browser_context_,
             base::BindRepeating(
                 [](base::WeakPtr<VelocityWindow> w) {
                   if (w) w->ShowInternalPage(kProfilesHost);
                 },
-                w));
+                w)));
       },
       weak)));
   avatar_->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 4, 0, 2));
@@ -1061,14 +1066,17 @@ void VelocityWindow::ShowDownloadsBubble() {
   if (!downloads_button_ || !download_manager_) return;
   downloads_button_->SetVisible(true);
   toolbar_->InvalidateLayout();
-  velocity::ShowDownloadsBubble(
+  if (downloads_toggle_.bubble()) {  // already open: just refresh it
+    RefreshDownloadsBubble(downloads_toggle_.bubble());
+    return;
+  }
+  downloads_toggle_.Track(velocity::ShowDownloadsBubble(
       downloads_button_, download_manager_,
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
             if (w) w->ShowInternalPage(kDownloadsHost);
           },
-          weak_factory_.GetWeakPtr()),
-      &downloads_bubble_);
+          weak_factory_.GetWeakPtr())));
 }
 
 void VelocityWindow::ManagerGoingDown(content::DownloadManager* manager) {
@@ -1082,7 +1090,7 @@ void VelocityWindow::ManagerGoingDown(content::DownloadManager* manager) {
 void VelocityWindow::OnDownloadUpdated(download::DownloadItem* item) {
   // A file type that can run code is waiting for Keep/Discard: make sure the
   // user sees the question (once per download, in the active window only).
-  RefreshDownloadsBubble(&downloads_bubble_);
+  RefreshDownloadsBubble(downloads_toggle_.bubble());
   if (item->IsDangerous() &&
       item->GetState() == download::DownloadItem::IN_PROGRESS &&
       widget_ && widget_->IsActive() &&
@@ -1100,7 +1108,7 @@ void VelocityWindow::OnDownloadUpdated(download::DownloadItem* item) {
 void VelocityWindow::OnDownloadDestroyed(download::DownloadItem* item) {
   item->RemoveObserver(this);
   observed_downloads_.erase(item);
-  RefreshDownloadsBubble(&downloads_bubble_);
+  RefreshDownloadsBubble(downloads_toggle_.bubble());
   UpdateDownloadsButton();
 }
 

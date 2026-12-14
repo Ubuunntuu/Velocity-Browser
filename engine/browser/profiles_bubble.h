@@ -10,7 +10,8 @@ namespace velocity {
 
 // Drop-down from the toolbar avatar: every profile (click to switch: opens
 // or focuses its window), "Add profile" and "Manage profiles".
-void ShowProfilesBubble(views::View* anchor,
+// Returns the bubble's contents view (for BubbleToggle), or null.
+views::View* ShowProfilesBubble(views::View* anchor,
                         content::BrowserContext* current,
                         base::RepeatingClosure open_manage_page);
 

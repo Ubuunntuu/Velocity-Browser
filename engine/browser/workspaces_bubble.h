@@ -12,7 +12,8 @@ class VelocityWindow;
 // Drop-down from the workspace pill: every workspace of the window (click to
 // switch, ✎ to rename in place, × to delete with a confirming second click)
 // and "New workspace".
-void ShowWorkspacesBubble(views::View* anchor,
+// Returns the bubble's contents view (for BubbleToggle), or null.
+views::View* ShowWorkspacesBubble(views::View* anchor,
                           base::WeakPtr<VelocityWindow> window);
 
 }  // namespace velocity

@@ -23,6 +23,7 @@
 #include "ui/views/view_tracker.h"
 #include "url/gurl.h"
 #include "components/prefs/pref_change_registrar.h"
+#include "velocity/browser/bubble_toggle.h"
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/tab_strip_view.h"
@@ -243,7 +244,10 @@ class VelocityWindow : public content::WebContentsDelegate,
   base::CallbackListSubscription profiles_subscription_;
   raw_ptr<content::DownloadManager> download_manager_ = nullptr;
   std::set<raw_ptr<download::DownloadItem>> observed_downloads_;
-  views::ViewTracker downloads_bubble_;  // set while the bubble is open
+  // Toolbar drop-downs: a second click on the button closes them.
+  BubbleToggle downloads_toggle_;
+  BubbleToggle workspaces_toggle_;
+  BubbleToggle profiles_toggle_;
   // Downloads for which the "Keep or discard?" bubble was already shown.
   std::set<std::string> prompted_dangerous_;
   raw_ptr<views::WebView> web_view_ = nullptr;    // left / only page

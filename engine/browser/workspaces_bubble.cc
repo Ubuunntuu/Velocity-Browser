@@ -186,9 +186,9 @@ END_METADATA
 
 }  // namespace
 
-void ShowWorkspacesBubble(views::View* anchor,
+views::View* ShowWorkspacesBubble(views::View* anchor,
                           base::WeakPtr<VelocityWindow> window) {
-  if (!window) return;
+  if (!window) return nullptr;
   const auto workspaces = window->GetWorkspaces();
 
   auto contents = std::make_unique<views::View>();
@@ -228,10 +228,11 @@ void ShowWorkspacesBubble(views::View* anchor,
   delegate->SetShowCloseButton(false);
   delegate->SetShowTitle(false);
   delegate->SetAccessibleTitle(u"Workspaces");
-  delegate->SetContentsView(std::move(contents));
+  views::View* view = delegate->SetContentsView(std::move(contents));
   views::BubbleDialogDelegate::CreateBubbleDeprecated(
       std::move(delegate), views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET)
       ->Show();
+  return view;
 }
 
 }  // namespace velocity

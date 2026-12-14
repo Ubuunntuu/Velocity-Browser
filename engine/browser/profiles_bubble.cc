@@ -98,11 +98,11 @@ END_METADATA
 
 }  // namespace
 
-void ShowProfilesBubble(views::View* anchor,
+views::View* ShowProfilesBubble(views::View* anchor,
                         content::BrowserContext* current,
                         base::RepeatingClosure open_manage_page) {
   ProfileManager* pm = ProfileManager::Get();
-  if (!pm) return;
+  if (!pm) return nullptr;
   const ProfileInfo* current_info = pm->InfoFor(current);
 
   auto contents = std::make_unique<views::View>();
@@ -149,10 +149,11 @@ void ShowProfilesBubble(views::View* anchor,
   delegate->SetShowCloseButton(false);
   delegate->SetShowTitle(false);
   delegate->SetAccessibleTitle(u"Profiles");
-  delegate->SetContentsView(std::move(contents));
+  views::View* view = delegate->SetContentsView(std::move(contents));
   views::BubbleDialogDelegate::CreateBubbleDeprecated(
       std::move(delegate), views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET)
       ->Show();
+  return view;
 }
 
 }  // namespace velocity
