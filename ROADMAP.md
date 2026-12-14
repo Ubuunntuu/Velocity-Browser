@@ -68,7 +68,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ `scripts/bench.sh`: hidden-KWin startup + memory benchmark — 1.46 s to first paint, ~200 MB private (developer component build; see PERFORMANCE.md)
 - ✅ Tab open/close animations (150 ms ease-out), tabs keep their own views (fixed × vanishing on another tab), own star icon, bubble/row hover rules
 - ✅ Fixed: shutdown crash (download delegate destroyed before DownloadManager shutdown) caused a 1–2 s close delay; window now hides instantly; `scripts/check_shutdown.sh` guards it (~8 ms close-to-exit)
-- ⏳ Release build (no component build/DCHECKs, ThinLTO/PGO) + before/after numbers — see Phase 3
+- ✅ Release build + before/after numbers — see Phase 3
 - ⬜ Startup tracing (`--trace-startup` writes no file yet)
 
 ## Phase 3 — performance (in progress)
@@ -78,7 +78,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Tab freezing (stage 1): after a third of the suspend setting (max 5 min) hidden tabs are frozen (no scripts/timers, still in memory) and resume instantly without reloading; same exemptions as suspension plus USB/Bluetooth/HID/serial/location and picture-in-picture; background tabs now start hidden (lower priority); `scripts/bench/freeze.html` manual check — user-confirmed 2026-12-13
   - 49/49 tests pass
   - ⬜ Memory saved not yet benchmarked
-- ⏳ Release build (`scripts/build_release.sh`: official, ThinLTO, CFI, memory-capped) — compiling
+- ✅ Release build (`scripts/build_release.sh`: official, ThinLTO, CFI, memory-capped): first paint 274 ms vs 1551 ms developer build (5.5×), private memory 84 vs 132 MB (−37%); unit tests pass on it — see PERFORMANCE.md (2026-12-14)
 - ✅ velocity://performance resource monitor (Shift+Esc, Settings › Performance): total memory/CPU, per-tab state (on screen/running/frozen/suspended/audio), memory (private dirty, shared-process marked) and CPU, browser/GPU/service/renderer processes; Suspend per tab and "Suspend background tabs" (same protections as auto-suspend); /proc read off the UI thread, polls every 2 s only while visible; tabs named by serial numbers (no pointers to the page); other profiles'/private windows' processes never named — user-confirmed 2026-12-13
   - 53/53 tests pass (smaps parser incl. malformed input, CPU %, URL mapping)
 - ✅ Adaptive performance profiles (Settings › Performance): Automatic (Balanced; Battery saver on battery), Balanced (freeze 5 min / suspend 30), Maximum performance (never), Gaming (30 s / 10 min + energy-saving pages), Battery saver (1 min / 10 min + energy-saving pages), Custom (own freeze/suspend times); low memory (<10% or <512 MB available) tightens every profile to 30 s / 1 min; battery read from /sys/class/power_supply (peripheral batteries ignored) and memory sampled off the UI thread every 30 s; energy-saving = Chromium's renderer battery-saver signal; active profile shown on velocity://performance; no profile touches security — user-confirmed 2026-12-13

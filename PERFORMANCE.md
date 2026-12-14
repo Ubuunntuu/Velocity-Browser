@@ -62,13 +62,29 @@ launch): 5b2c6c2 198 MB vs UI pass 197 MB, which also showed no change.
 **Conclusion:** neither the UI pass nor downloads made a measurable
 difference to startup or memory.
 
-## Known levers (not yet measured)
+### Release build vs developer build (2026-12-14)
 
-- **Release build.** The developer build loads 484 shared libraries and runs
-  DCHECKs everywhere. Dynamic linking itself measured small (~145 M cycles,
-  roughly 40–50 ms per process), but DCHECKs and the lack of ThinLTO/PGO
-  are not free. Needs a separate `out/Release` (full rebuild) and a
-  before/after run here.
+Release = `engine/args.release.gn` via `scripts/build_release.sh`:
+`is_official_build`, ThinLTO, CFI, no DCHECKs, static (not component),
+`chrome_pgo_phase = 0` (no PGO profile). Same source (1d6cad5 + secure DNS
+work in progress), same harness, 7 runs each, measured back to back and
+then again in reverse order (load average 6–11 from other programs
+during both).
+
+| Build | Median first paint | Private dirty | PSS |
+|---|---|---|---|
+| Developer (`out/Velocity`, component, DCHECKs) | 1551 / 1555 ms | 132 / 134 MB | 328 / 327 MB |
+| **Release (`out/Release`)** | **274 / 285 ms** | **84 / 84 MB** | **235 / 236 MB** |
+
+**Conclusion:** the release build reaches first paint about **5.5× faster**
+(~1.27 s sooner) and uses about **37% less private memory**. Every earlier
+number in this file is from the developer build and is not what a user
+would see. The release binary is 352 MB (static, no symbols).
+
+Not yet tried: PGO (`chrome_pgo_phase = 2` needs a profile matching this
+Chromium version).
+
+## Known levers (not yet measured)
 - **Spare renderer**: Chromium pre-starts one renderer so the
   next navigation is faster. Trading that off is a measured decision for
   Phase 3.
