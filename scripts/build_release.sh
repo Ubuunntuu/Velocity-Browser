@@ -11,6 +11,13 @@ MEM_MAX="${VELOCITY_BUILD_MEM_MAX:-20G}"
 export PATH="$ROOT/depot_tools:$PATH"
 cd "$ROOT/src"
 mkdir -p out/Release
+# The official PGO profile for this Chromium branch (~90 MB download from
+# Google's public chromium-optimization-profiles bucket, once per branch).
+if ! python3 tools/update_pgo_profiles.py --target=linux get_profile_path \
+     >/dev/null 2>&1; then
+  python3 tools/update_pgo_profiles.py --target=linux update \
+    --gs-url-base=chromium-optimization-profiles/pgo_profiles
+fi
 if ! cmp -s "$REPO/engine/args.release.gn" out/Release/args.gn; then
   cp "$REPO/engine/args.release.gn" out/Release/args.gn
   gn gen out/Release

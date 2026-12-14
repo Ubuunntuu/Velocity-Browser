@@ -1,9 +1,13 @@
 # Release build: what users run. Speed AND hardening:
 #  - official build: ThinLTO (whole-program optimization), CFI (control-flow
 #    integrity against code-reuse exploits), no DCHECKs, static (no 484 .so)
-#  - no PGO: Chrome's published profiles don't match VELOCITY's binary
+#  - PGO: the official profile covers the Chromium code VELOCITY is built on
+#    (functions are matched by name; VELOCITY's own code just gets none)
 is_official_build = true
-chrome_pgo_phase = 0
+# PGO with Google's official Linux profile for this branch (named in
+# chrome/build/linux.pgo.txt; build_release.sh fetches it). Speedometer was
+# 32% behind stock Chromium without it (see PERFORMANCE.md).
+chrome_pgo_phase = 2
 is_debug = false
 is_component_build = false
 symbol_level = 0
