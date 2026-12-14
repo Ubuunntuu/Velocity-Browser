@@ -206,7 +206,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   void ParkCurrentWorkspace();
   // Background tab management (Phase 3).
   void SuspendIdleTabs();
-  void SuspendIdleTabsAfter(base::TimeDelta after);
+  void ApplyTabPolicy(const TabPolicy& policy);
   TabFacts FactsFor(content::WebContents* tab, bool shown);
   bool IsShown(size_t index) const;  // active tab or visible split half
   // Finds `tab` in this window (any workspace); suspends it if allowed.

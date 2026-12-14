@@ -30,18 +30,15 @@ bool IsProtected(const TabFacts& tab) {
 }
 }  // namespace
 
-bool ShouldSuspend(const TabFacts& tab, base::TimeDelta after) {
-  if (after.is_zero() || IsProtected(tab)) return false;  // zero = "Never"
-  return tab.idle >= after;
+bool ShouldSuspend(const TabFacts& tab, const TabPolicy& policy) {
+  if (policy.suspend_after.is_zero() || IsProtected(tab)) return false;
+  return tab.idle >= policy.suspend_after;
 }
 
-base::TimeDelta FreezeAfter(base::TimeDelta after) {
-  return std::min(base::Minutes(5), after / 3);
-}
-
-bool ShouldFreeze(const TabFacts& tab, base::TimeDelta after) {
-  if (after.is_zero() || tab.frozen || IsProtected(tab)) return false;
-  return tab.idle >= FreezeAfter(after);
+bool ShouldFreeze(const TabFacts& tab, const TabPolicy& policy) {
+  if (policy.freeze_after.is_zero() || tab.frozen || IsProtected(tab))
+    return false;
+  return tab.idle >= policy.freeze_after;
 }
 
 void MarkTabHidden(content::WebContents* tab) {

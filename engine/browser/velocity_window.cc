@@ -59,6 +59,7 @@
 #include "velocity/browser/split_divider.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
+#include "velocity/browser/performance_controller.h"
 #include "velocity/browser/tab_suspension.h"
 #include "velocity/browser/ui_style.h"
 #include "velocity/browser/velocity_icons.h"
@@ -588,8 +589,9 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
         &VelocityWindow::UpdateProfileUI, base::Unretained(this)));
   }
   UpdateProfileUI();
-  // Background tab management: check once a minute.
-  suspend_timer_.Start(FROM_HERE, base::Minutes(1),
+  // Background tab management (cheap: walks this window's tab list). 15 s
+  // keeps short profile delays (Gaming freezes after 30 s) accurate.
+  suspend_timer_.Start(FROM_HERE, base::Seconds(15),
                        base::BindRepeating(&VelocityWindow::SuspendIdleTabs,
                                            base::Unretained(this)));
   if (base::CommandLine::ForCurrentProcess()->HasSwitch(
@@ -1021,19 +1023,8 @@ void VelocityWindow::UpdateWorkspaceUI() {
 }
 
 void VelocityWindow::SuspendIdleTabs() {
-  int minutes = prefs()->GetInteger(prefs::kSuspendAfterMinutes);
-  if (const std::string s =
-          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
-              "suspend-idle-tabs-after-seconds");
-      !s.empty()) {
-    // Testing aid only: seconds instead of minutes.
-    int seconds = 0;
-    if (base::StringToInt(s, &seconds) && seconds > 0) {
-      SuspendIdleTabsAfter(base::Seconds(seconds));
-      return;
-    }
-  }
-  SuspendIdleTabsAfter(base::Minutes(std::max(minutes, 0)));
+  if (auto* perf = PerformanceController::Get())
+    ApplyTabPolicy(perf->TuningFor(browser_context_).tabs);
 }
 
 TabFacts VelocityWindow::FactsFor(content::WebContents* tab, bool shown) {
@@ -1068,23 +1059,22 @@ bool VelocityWindow::IsShown(size_t index) const {
   return index == active_index_ || (InSplit(active_index_) && InSplit(index));
 }
 
-void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
-  if (after.is_zero()) return;
+void VelocityWindow::ApplyTabPolicy(const TabPolicy& policy) {
   bool changed = false;
   for (size_t i = 0; i < tabs_.size(); ++i) {
     const TabFacts f = FactsFor(tabs_[i].get(), IsShown(i));
-    if (ShouldSuspend(f, after))
+    if (ShouldSuspend(f, policy))
       changed |= SuspendTab(tabs_[i], split_);
-    else if (ShouldFreeze(f, after))
+    else if (ShouldFreeze(f, policy))
       FreezeTab(tabs_[i].get());
   }
   for (size_t w = 0; w < workspaces_.size(); ++w) {
     if (w == current_ws_) continue;
     for (auto& tab : workspaces_[w].tabs) {
       const TabFacts f = FactsFor(tab.get(), /*shown=*/false);
-      if (ShouldSuspend(f, after))
+      if (ShouldSuspend(f, policy))
         SuspendTab(tab, workspaces_[w].split);
-      else if (ShouldFreeze(f, after))
+      else if (ShouldFreeze(f, policy))
         FreezeTab(tab.get());
     }
   }
@@ -1096,7 +1086,7 @@ bool VelocityWindow::SuspendIfAllowed(content::WebContents* target) {
   auto allowed = [&](content::WebContents* tab, bool shown) {
     TabFacts f = FactsFor(tab, shown);
     f.idle = base::TimeDelta::Max();
-    return ShouldSuspend(f, base::Seconds(1));
+    return ShouldSuspend(f, TabPolicy{base::TimeDelta(), base::Seconds(1)});
   };
   for (size_t i = 0; i < tabs_.size(); ++i) {
     if (tabs_[i].get() != target) continue;

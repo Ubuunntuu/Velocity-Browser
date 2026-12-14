@@ -23,6 +23,7 @@
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/common/url_constants.h"
 #include "services/network/public/mojom/content_security_policy.mojom.h"
+#include "velocity/browser/performance_controller.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/webui/settings_resources.h"
@@ -107,6 +108,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("website_appearance", p->GetString(prefs::kWebsiteAppearance));
     d.Set("show_bookmarks_bar", p->GetBoolean(prefs::kShowBookmarksBar));
     d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));
+    d.Set("freeze_after_minutes", p->GetInteger(prefs::kFreezeAfterMinutes));
+    d.Set("performance_profile", p->GetString(prefs::kPerformanceProfile));
     base::ListValue engines;
     for (const prefs::SearchEngine& e : prefs::SearchEngines()) {
       base::DictValue engine;
@@ -128,6 +131,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
     if (value) {
       context()->prefs()->Set(pref, *value);
       context()->prefs()->CommitPendingWrite();  // rare; written in background
+      // Profile changes apply now (energy-saving signal to page processes).
+      if (auto* perf = PerformanceController::Get()) perf->Refresh();
     }
     ResolveJavascriptCallback(args[0], base::Value(value.has_value()));
   }

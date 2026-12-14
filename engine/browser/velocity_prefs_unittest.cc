@@ -16,6 +16,13 @@ TEST(Settings, OnlyKnownKeysAndValuesAccepted) {
   EXPECT_TRUE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(0)));
   EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(1)));
   EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value("30")));
+  EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(1)));
+  EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(0)));
+  EXPECT_FALSE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(30)));
+  EXPECT_TRUE(ValidateSetting(prefs::kPerformanceProfile, base::Value("gaming")));
+  EXPECT_TRUE(ValidateSetting(prefs::kPerformanceProfile, base::Value("auto")));
+  EXPECT_FALSE(ValidateSetting(prefs::kPerformanceProfile, base::Value("turbo")));
+  EXPECT_FALSE(ValidateSetting(prefs::kPerformanceProfile, base::Value(1)));
   // Wrong values or types.
   EXPECT_FALSE(ValidateSetting(prefs::kSearchEngine, base::Value("evil.example")));
   EXPECT_FALSE(ValidateSetting(prefs::kStartup, base::Value(1)));

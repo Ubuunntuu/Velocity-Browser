@@ -91,3 +91,7 @@
   hid the + button until the window was resized.
 - velocity://performance (Shift+Esc): live memory and CPU per tab and per
   browser process, tab states, and buttons to suspend tabs.
+- Performance profiles: Automatic, Balanced, Maximum performance, Gaming,
+  Battery saver and Custom decide when background tabs freeze or suspend and
+  whether pages run in energy-saving mode. Low system memory makes every
+  profile suspend idle tabs sooner.

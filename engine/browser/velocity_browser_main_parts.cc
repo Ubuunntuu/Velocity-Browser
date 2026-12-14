@@ -24,6 +24,7 @@
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/webui/profiles_ui.h"
+#include "velocity/browser/performance_controller.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
@@ -78,6 +79,7 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           "user-data-dir");
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
+  performance_ = std::make_unique<PerformanceController>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
@@ -128,6 +130,7 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   profiles_->set_shutting_down();  // closing windows now isn't "user closed"
   VelocityWindow::CloseAll();
   profiles_.reset();  // private profile first, then the regular one
+  performance_.reset();
   views_delegate_.reset();
 }
 

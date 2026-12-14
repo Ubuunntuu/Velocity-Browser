@@ -29,11 +29,15 @@ struct TabFacts {
   base::TimeDelta idle;         // time since the tab was last shown
 };
 
-// `after` = the user's setting; zero means never suspend (or freeze).
-bool ShouldSuspend(const TabFacts& tab, base::TimeDelta after);
-// Freezing starts well before suspension: a third of `after`, at most 5 min.
-base::TimeDelta FreezeAfter(base::TimeDelta after);
-bool ShouldFreeze(const TabFacts& tab, base::TimeDelta after);
+// When hidden tabs are frozen and suspended; zero = never. Comes from the
+// performance profile (performance_profile.h).
+struct TabPolicy {
+  base::TimeDelta freeze_after;
+  base::TimeDelta suspend_after;
+};
+
+bool ShouldSuspend(const TabFacts& tab, const TabPolicy& policy);
+bool ShouldFreeze(const TabFacts& tab, const TabPolicy& policy);
 
 // Call when `tab` stops being shown. Idle time counts from then: Chromium's
 // own "last active" time is stamped when a tab is *shown*, so a tab you sat

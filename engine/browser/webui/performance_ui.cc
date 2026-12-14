@@ -27,6 +27,7 @@
 #include "content/public/common/process_type.h"
 #include "content/public/common/url_constants.h"
 #include "services/network/public/mojom/content_security_policy.mojom.h"
+#include "velocity/browser/performance_controller.h"
 #include "velocity/browser/performance_stats.h"
 #include "velocity/browser/tab_suspension.h"
 #include "velocity/browser/velocity_window.h"
@@ -231,6 +232,16 @@ class PerformanceHandler : public content::WebUIMessageHandler {
     out.Set("totalCpu", total_cpu);
     out.Set("frozen", frozen);
     out.Set("suspended", suspended);
+    if (auto* perf = PerformanceController::Get()) {
+      const Tuning t = perf->TuningFor(context());
+      out.Set("profile", std::string(ProfileName(t.profile)));
+      out.Set("profileDetail",
+              t.automatic ? (perf->conditions().on_battery
+                                 ? "Automatic · on battery"
+                                 : "Automatic · plugged in")
+                          : "Chosen in Settings");
+      out.Set("lowMemory", perf->conditions().low_memory);
+    }
     ResolveJavascriptCallback(base::Value(callback_id),
                               base::Value(std::move(out)));
   }

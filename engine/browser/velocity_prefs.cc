@@ -31,6 +31,8 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kStartup, "restore");
   registry->RegisterStringPref(kWebsiteAppearance, "dark");
   registry->RegisterBooleanPref(kShowBookmarksBar, true);
+  registry->RegisterStringPref(kPerformanceProfile, "auto");
+  registry->RegisterIntegerPref(kFreezeAfterMinutes, 5);
   registry->RegisterIntegerPref(kSuspendAfterMinutes, 30);
 }
 
@@ -56,12 +58,13 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
   }
-  if (key == kSuspendAfterMinutes) {
-    if (value.is_int() && (value.GetInt() == 0 || value.GetInt() == 10 ||
-                           value.GetInt() == 30 || value.GetInt() == 60)) {
-      return value.Clone();
-    }
-    return std::nullopt;
+  if (key == kSuspendAfterMinutes || key == kFreezeAfterMinutes) {
+    if (!value.is_int()) return std::nullopt;
+    const int v = value.GetInt();
+    const bool ok = key == kSuspendAfterMinutes
+                        ? (v == 0 || v == 10 || v == 30 || v == 60)
+                        : (v == 0 || v == 1 || v == 5 || v == 15);
+    return ok ? std::optional<base::Value>(value.Clone()) : std::nullopt;
   }
   if (!value.is_string()) return std::nullopt;
   const std::string& v = value.GetString();
@@ -73,6 +76,11 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
   }
   if (key == kStartup && IsOneOf(v, {"restore", "new_tab"}))
     return value.Clone();
+  if (key == kPerformanceProfile &&
+      IsOneOf(v, {"auto", "balanced", "maximum", "gaming", "battery",
+                  "custom"})) {
+    return value.Clone();
+  }
   if (key == kWebsiteAppearance && IsOneOf(v, {"dark", "light"}))
     return value.Clone();
   return std::nullopt;

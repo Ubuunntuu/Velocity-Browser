@@ -80,7 +80,8 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ⏳ Release build (`scripts/build_release.sh`: official, ThinLTO, CFI, memory-capped) — compiling
 - ✅ velocity://performance resource monitor (Shift+Esc, Settings › Performance): total memory/CPU, per-tab state (on screen/running/frozen/suspended/audio), memory (private dirty, shared-process marked) and CPU, browser/GPU/service/renderer processes; Suspend per tab and "Suspend background tabs" (same protections as auto-suspend); /proc read off the UI thread, polls every 2 s only while visible; tabs named by serial numbers (no pointers to the page); other profiles'/private windows' processes never named — user-confirmed 2026-12-13
   - 53/53 tests pass (smaps parser incl. malformed input, CPU %, URL mapping)
-- ⬜ Adaptive performance profiles · GPU diagnostics · startup optimization · web benchmarks
+- ✅ Adaptive performance profiles (Settings › Performance): Automatic (Balanced; Battery saver on battery), Balanced (freeze 5 min / suspend 30), Maximum performance (never), Gaming (30 s / 10 min + energy-saving pages), Battery saver (1 min / 10 min + energy-saving pages), Custom (own freeze/suspend times); low memory (<10% or <512 MB available) tightens every profile to 30 s / 1 min; battery read from /sys/class/power_supply (peripheral batteries ignored) and memory sampled off the UI thread every 30 s; energy-saving = Chromium's renderer battery-saver signal; active profile shown on velocity://performance; no profile touches security — user-confirmed 2026-12-13
+  - 60/60 tests pass · ⬜ CPU/energy effect of the battery-saver signal not benchmarked · GPU diagnostics · startup optimization · web benchmarks
 
 ## Phase 4–8
 ⬜ Not started — see spec §11.

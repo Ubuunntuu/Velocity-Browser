@@ -44,16 +44,42 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
 
   <section>
     <h2>Performance</h2>
-    <p class="hint">Tabs you haven't looked at for a while are suspended to
-      free memory. They keep their place and reload when you click them.
-      Tabs playing sound, sharing your screen or with unsaved changes are
-      never suspended.</p>
-    <div class="choices" role="radiogroup" aria-label="Suspend inactive tabs">
-      <label><input type="radio" name="suspend_after_minutes" value="10"> After 10 minutes</label>
-      <label><input type="radio" name="suspend_after_minutes" value="30"> After 30 minutes</label>
-      <label><input type="radio" name="suspend_after_minutes" value="60"> After 1 hour</label>
-      <label><input type="radio" name="suspend_after_minutes" value="0"> Never</label>
+    <p class="hint">What VELOCITY does with tabs you aren't looking at.
+      Frozen tabs pause and resume instantly; suspended tabs free their
+      memory and reload when clicked. Tabs playing sound, sharing your
+      screen or with unsaved changes are never paused.</p>
+    <div class="choices" role="radiogroup" aria-label="Performance profile">
+      <label><input type="radio" name="performance_profile" value="auto">
+        <span>Automatic<small>Balanced when plugged in, Battery saver on battery</small></span></label>
+      <label><input type="radio" name="performance_profile" value="balanced">
+        <span>Balanced<small>Freeze after 5 minutes, suspend after 30</small></span></label>
+      <label><input type="radio" name="performance_profile" value="maximum">
+        <span>Maximum performance<small>Background tabs keep running at full speed</small></span></label>
+      <label><input type="radio" name="performance_profile" value="gaming">
+        <span>Gaming<small>Leaves CPU and GPU to your game: freeze after 30 seconds, suspend after 10 minutes, energy-saving pages</small></span></label>
+      <label><input type="radio" name="performance_profile" value="battery">
+        <span>Battery saver<small>Freeze after 1 minute, suspend after 10, energy-saving pages</small></span></label>
+      <label><input type="radio" name="performance_profile" value="custom">
+        <span>Custom<small>Choose your own times below</small></span></label>
     </div>
+    <div id="custom" hidden>
+      <div class="sub">Freeze background tabs</div>
+      <div class="choices inline" role="radiogroup" aria-label="Freeze background tabs">
+        <label><input type="radio" name="freeze_after_minutes" value="1"> 1 min</label>
+        <label><input type="radio" name="freeze_after_minutes" value="5"> 5 min</label>
+        <label><input type="radio" name="freeze_after_minutes" value="15"> 15 min</label>
+        <label><input type="radio" name="freeze_after_minutes" value="0"> Never</label>
+      </div>
+      <div class="sub">Suspend background tabs</div>
+      <div class="choices inline" role="radiogroup" aria-label="Suspend background tabs">
+        <label><input type="radio" name="suspend_after_minutes" value="10"> 10 min</label>
+        <label><input type="radio" name="suspend_after_minutes" value="30"> 30 min</label>
+        <label><input type="radio" name="suspend_after_minutes" value="60"> 1 hour</label>
+        <label><input type="radio" name="suspend_after_minutes" value="0"> Never</label>
+      </div>
+    </div>
+    <p class="hint">If your computer runs low on memory, idle tabs are
+      suspended sooner whatever the profile.</p>
     <button id="open-performance" type="button">Open performance monitor
       <span class="kbd">Shift+Esc</span></button>
   </section>
@@ -104,6 +130,10 @@ label:hover { background: #22252f; }
 input[type=radio], input[type=checkbox] { accent-color: #3d8bff;
   width: 16px; height: 16px; margin: 0; }
 .toggle { margin-top: 6px; }
+label small { display: block; color: #8a8fa0; font-size: 12px; margin-top: 1px; }
+.choices.inline { flex-direction: row; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.sub { color: #8a8fa0; font-size: 12px; margin: 10px 8px 0; }
+#custom { margin: 0 0 0 26px; }
 .kbd { margin-left: auto; color: #8a8fa0; font-size: 12px; }
 button .kbd { margin-left: 8px; }
 .row { display: flex; align-items: center; gap: 12px; margin: 8px 8px 4px; }
@@ -138,12 +168,13 @@ function send(message, ...args) {
 }
 
 // `numeric`: the setting is a number (radio values are strings in HTML).
-function radioGroup(name, value, numeric = false) {
+function radioGroup(name, value, numeric = false, onChange = null) {
   for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
     input.checked = input.value === String(value);
     input.addEventListener('change', () => {
-      if (input.checked)
-        send('set', name, numeric ? Number(input.value) : input.value);
+      if (!input.checked) return;
+      send('set', name, numeric ? Number(input.value) : input.value);
+      if (onChange) onChange(input.value);
     });
   }
 }
@@ -165,6 +196,11 @@ async function init() {
   radioGroup('search_engine', s.search_engine);
   radioGroup('startup', s.startup);
   radioGroup('website_appearance', s.website_appearance);
+  const custom = document.getElementById('custom');
+  const showCustom = (v) => custom.hidden = v !== 'custom';
+  radioGroup('performance_profile', s.performance_profile, false, showCustom);
+  showCustom(s.performance_profile);
+  radioGroup('freeze_after_minutes', s.freeze_after_minutes, true);
   radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
 
   const bar = document.getElementById('show_bookmarks_bar');

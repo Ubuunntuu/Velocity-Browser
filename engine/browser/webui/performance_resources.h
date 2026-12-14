@@ -20,6 +20,8 @@ inline constexpr char kPerformanceHtml[] = R"HTML(<!doctype html>
     <div class="card"><div class="label">CPU</div><div id="cpu" class="big">–</div></div>
     <div class="card"><div class="label">Tabs</div><div id="tabcount" class="big">–</div>
       <div id="tabdetail" class="small"></div></div>
+    <div class="card"><div class="label">Profile</div><div id="profile" class="mid">–</div>
+      <div id="profiledetail" class="small"></div></div>
   </div>
 
   <section>
@@ -58,13 +60,15 @@ header { position: sticky; top: 0; padding: 14px 24px; background: #1f2129;
          border-bottom: 1px solid #262934; z-index: 1; }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 main { max-width: 860px; margin: 0 auto; padding: 8px 24px 48px; }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
          margin-top: 16px; }
 .card { background: #1a1c23; border: 1px solid #262934; border-radius: 12px;
         padding: 14px 18px; }
 .label { color: #8a8fa0; font-size: 12px; }
 .big { font-size: 24px; font-weight: 600; margin-top: 4px;
        font-variant-numeric: tabular-nums; }
+.mid { font-size: 16px; font-weight: 600; margin-top: 8px; }
+.small.warn { color: #f0b34a; }
 .small { color: #8a8fa0; font-size: 12px; margin-top: 2px; min-height: 15px; }
 section { background: #1a1c23; border: 1px solid #262934; border-radius: 12px;
           padding: 16px 18px; margin-top: 16px; }
@@ -152,6 +156,11 @@ function render(s) {
   if (s.frozen) parts.push(s.frozen + ' frozen');
   if (s.suspended) parts.push(s.suspended + ' suspended');
   document.getElementById('tabdetail').textContent = parts.join(' · ');
+  document.getElementById('profile').textContent = s.profile;
+  const pd = document.getElementById('profiledetail');
+  pd.textContent = s.lowMemory ? 'Low memory: suspending idle tabs sooner'
+                               : s.profileDetail;
+  pd.classList.toggle('warn', s.lowMemory);
 
   const rows = s.tabs.map((t) => {
     const tr = el('tr');
