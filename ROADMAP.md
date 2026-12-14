@@ -97,7 +97,9 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - Hidden-session test: Google Analytics blocked, unrelated CDN script loaded; tests pass
   - Fixed during testing: base::FastHash is salted per process in DCHECK builds → stable two-part PersistentHash
   - ⬜ First pages of a brand-new profile load before the list arrives · ⬜ no per-page blocked count · ⬜ path/$domain= rules not supported
-- ⬜ Cookie management page · DNS-over-HTTPS · fingerprinting defenses
+- ✅ Secure DNS / DNS-over-HTTPS (Settings › Privacy, browser-wide in Local State): On (default: provider over HTTPS first, system DNS fallback so .lan names and captive portals work), Strict (HTTPS only), Off; providers Quad9 (default), Cloudflare, Mullvad, Google; applied at startup and live. Net-log check: lookups to dns.quad9.net in On/Strict, none in Off; page loads in all three — user-confirmed 2026-12-14
+  - Named provider because Nobara's systemd-resolved stub (127.0.0.53) can't be auto-upgraded · ⬜ .lan fallback not tested with a real device
+- ⬜ Cookie management page · fingerprinting defenses
 
 ## Phase 5–8
 ⬜ Not started — see spec §11.

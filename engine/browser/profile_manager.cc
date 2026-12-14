@@ -1,4 +1,5 @@
 #include "velocity/browser/profile_manager.h"
+#include "velocity/browser/secure_dns.h"
 
 #include <algorithm>
 #include <array>
@@ -101,6 +102,7 @@ ProfileManager::ProfileManager(const base::FilePath& user_data_dir,
   registry->RegisterListPref(kLastOpen);
   registry->RegisterStringPref(kLastUsed, kDefaultDir);
   registry->RegisterListPref(kPendingDelete);
+  RegisterSecureDnsPrefs(registry.get());
   PrefServiceFactory factory;
   factory.set_user_prefs(base::MakeRefCounted<JsonPrefStore>(
       user_data_dir_.Append("Local State")));

@@ -26,6 +26,7 @@
 #include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/tracker_blocker.h"
+#include "velocity/browser/secure_dns.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -91,6 +92,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
   performance_ = std::make_unique<PerformanceController>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
+  // DNS-over-HTTPS from the start, before the first page's lookups.
+  ApplySecureDns(profiles_->local_state());
   trackers_ = std::make_unique<TrackerBlocker>(
       profile_dir, base::BindRepeating(
                        []() -> scoped_refptr<network::SharedURLLoaderFactory> {

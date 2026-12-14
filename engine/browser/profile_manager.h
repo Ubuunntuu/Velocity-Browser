@@ -62,6 +62,8 @@ class ProfileManager {
   // Some loaded regular profile (for browser-wide downloads that send no
   // cookies, like filter lists); null if none is loaded yet.
   VelocityBrowserContext* AnyLoadedProfile();
+  // Browser-wide settings ("<user data>/Local State").
+  PrefService* local_state() { return local_state_.get(); }
   // Null if `parent` has no private windows open.
   VelocityBrowserContext* GetPrivateIfExists(VelocityBrowserContext* parent);
 

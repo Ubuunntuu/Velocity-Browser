@@ -97,6 +97,24 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <span>Block trackers<small>Stops known tracking scripts and pixels
         from other companies (EasyPrivacy list). Turn it off for a single
         site with the shield button in the toolbar</small></span></label>
+    <div class="sub">Secure DNS</div>
+    <p class="hint">Looks up site addresses over an encrypted connection, so
+      your network and internet provider can't see which sites you visit.</p>
+    <div class="choices" role="radiogroup" aria-label="Secure DNS">
+      <label><input type="radio" name="dns_mode" value="automatic">
+        <span>On<small>Falls back to your network's DNS if the secure one fails,
+          so names on your home network keep working</small></span></label>
+      <label><input type="radio" name="dns_mode" value="strict">
+        <span>Strict<small>Never unencrypted. Local names (like nas.lan) and
+          some captive Wi-Fi portals won't work</small></span></label>
+      <label><input type="radio" name="dns_mode" value="off">
+        <span>Off<small>Use your network's DNS</small></span></label>
+    </div>
+    <div class="row" id="dns-provider-row">
+      <label for="dns_provider">Provider</label>
+      <select id="dns_provider"></select>
+    </div>
+    <p class="hint" id="dns-note"></p>
     <div id="tracker-sites-box" hidden>
       <div class="sub">Trackers allowed on</div>
       <div id="tracker-sites" class="choices"></div>
@@ -201,6 +219,36 @@ function radioGroup(name, value, numeric = false, onChange = null) {
   }
 }
 
+function setupDns(s) {
+  const select = document.getElementById('dns_provider');
+  const note = document.getElementById('dns-note');
+  const row = document.getElementById('dns-provider-row');
+  for (const p of s.dns_providers) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.name;
+    select.append(o);
+  }
+  select.value = s.dns_provider;
+  const modes = [...document.querySelectorAll('input[name="dns_mode"]')];
+  const refresh = () => {
+    const mode = modes.find((m) => m.checked)?.value;
+    row.hidden = note.hidden = mode === 'off';
+    note.textContent = s.dns_providers.find((p) => p.id === select.value)?.note || '';
+  };
+  const save = () => {
+    const mode = modes.find((m) => m.checked)?.value || 'automatic';
+    send('setDns', mode, select.value);
+    refresh();
+  };
+  for (const m of modes) {
+    m.checked = m.value === s.dns_mode;
+    m.addEventListener('change', save);
+  }
+  select.addEventListener('change', save);
+  refresh();
+}
+
 function renderTrackerSites(sites) {
   const box = document.getElementById('tracker-sites-box');
   box.hidden = !sites.length;
@@ -244,6 +292,7 @@ async function init() {
   radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
 
   renderTrackerSites(s.tracker_allowed_sites);
+  setupDns(s);
   for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers']) {
     const box = document.getElementById(key);
     box.checked = s[key];

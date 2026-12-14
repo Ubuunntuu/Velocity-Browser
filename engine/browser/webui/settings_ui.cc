@@ -28,6 +28,7 @@
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/tracker_blocker.h"
+#include "velocity/browser/secure_dns.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "velocity/browser/velocity_window.h"
@@ -79,6 +80,9 @@ class SettingsHandler : public content::WebUIMessageHandler {
         "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
                                          base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "setDns", base::BindRepeating(&SettingsHandler::HandleSetDns,
+                                      base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "blockTrackersOn",
         base::BindRepeating(&SettingsHandler::HandleBlockTrackersOn,
                             base::Unretained(this)));
@@ -101,6 +105,31 @@ class SettingsHandler : public content::WebUIMessageHandler {
 
   // args: [callbackId]. Browser-initiated, so it doesn't rely on one
   // WebUI page being allowed to navigate to another.
+  // args: [callbackId, mode, provider]. Browser-wide (Local State); only
+  // the listed modes and providers are accepted.
+  void HandleSetDns(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[1].is_string() ||
+        !args[2].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    const std::string& mode = args[1].GetString();
+    const std::string& provider = args[2].GetString();
+    bool known_provider = false;
+    for (const DohProvider& p : DohProviders())
+      known_provider |= provider == p.id;
+    ProfileManager* pm = ProfileManager::Get();
+    const bool ok = pm && known_provider &&
+                    (mode == "automatic" || mode == "strict" || mode == "off");
+    if (ok) {
+      pm->local_state()->SetString(kDnsModePref, mode);
+      pm->local_state()->SetString(kDnsProviderPref, provider);
+      pm->local_state()->CommitPendingWrite();
+      ApplySecureDns(pm->local_state());
+    }
+    ResolveJavascriptCallback(args[0], base::Value(ok));
+  }
+
   // args: [callbackId, site] -> remaining allowed sites. Removing a site
   // from the list is the only change the page can make (adding one needs
   // the shield button in the browser UI).
@@ -142,6 +171,19 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("block_third_party_cookies",
           p->GetBoolean(prefs::kBlockThirdPartyCookies));
     d.Set("block_trackers", p->GetBoolean(prefs::kBlockTrackers));
+    if (ProfileManager* pm = ProfileManager::Get()) {
+      d.Set("dns_mode", pm->local_state()->GetString(kDnsModePref));
+      d.Set("dns_provider", pm->local_state()->GetString(kDnsProviderPref));
+    }
+    base::ListValue dns_providers;
+    for (const DohProvider& provider : DohProviders()) {
+      base::DictValue entry;
+      entry.Set("id", provider.id);
+      entry.Set("name", std::u16string(provider.name));
+      entry.Set("note", std::u16string(provider.note));
+      dns_providers.Append(std::move(entry));
+    }
+    d.Set("dns_providers", std::move(dns_providers));
     d.Set("tracker_allowed_sites",
           p->GetList(prefs::kTrackerAllowedSites).Clone());
     d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));

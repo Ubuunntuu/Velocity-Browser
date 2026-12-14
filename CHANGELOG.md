@@ -111,3 +111,6 @@
   the toolbar turns it off for one site; Settings › Privacy lists those sites.
 - scripts/check_shutdown.sh reports "inconclusive" instead of exiting
   silently when the page closes before its first paint.
+- Secure DNS (on by default): site lookups go over HTTPS to Quad9 (or
+  Cloudflare, Mullvad, Google), with a strict mode and an off switch in
+  Settings › Privacy.
