@@ -37,7 +37,16 @@ constexpr PathElement kSplitScreenPath[] = {
     13.0f, 2.5f, gfx::NEW_PATH, STROKE, 1.6f, MOVE_TO, 12.0f, 5.5f,
     LINE_TO, 12.0f, 18.5f};
 
+// Four rounded squares (a 2x2 grid): one per "space".
+constexpr PathElement kWorkspacesPath[] = {
+    CANVAS_DIMENSIONS, 24,
+    gfx::ROUND_RECT, 4.0f, 4.0f, 7.0f, 7.0f, 1.8f,
+    gfx::NEW_PATH, gfx::ROUND_RECT, 13.0f, 4.0f, 7.0f, 7.0f, 1.8f,
+    gfx::NEW_PATH, gfx::ROUND_RECT, 4.0f, 13.0f, 7.0f, 7.0f, 1.8f,
+    gfx::NEW_PATH, gfx::ROUND_RECT, 13.0f, 13.0f, 7.0f, 7.0f, 1.8f};
+
 constexpr gfx::VectorIconRep kStarOutlineRep[] = {{kStarOutlinePath}};
+constexpr gfx::VectorIconRep kWorkspacesRep[] = {{kWorkspacesPath}};
 constexpr gfx::VectorIconRep kSplitScreenRep[] = {{kSplitScreenPath}};
 constexpr gfx::VectorIconRep kStarSolidRep[] = {{kStarSolidPath}};
 
@@ -53,5 +62,9 @@ const gfx::VectorIcon kStarSolid(kStarSolidRep,
 const gfx::VectorIcon kSplitScreen(kSplitScreenRep,
                                    std::size(kSplitScreenRep),
                                    "velocity_split_screen");
+
+const gfx::VectorIcon kWorkspaces(kWorkspacesRep,
+                                  std::size(kWorkspacesRep),
+                                  "velocity_workspaces");
 
 }  // namespace velocity::icons

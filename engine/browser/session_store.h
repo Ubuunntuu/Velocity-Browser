@@ -25,9 +25,17 @@ struct TabState {
   int current = 0;  // index into `navigations`
 };
 
-struct WindowState {
+// A named group of tabs within a window.
+struct WorkspaceState {
+  std::string name;
+  int color = 0;
   std::vector<TabState> tabs;
-  int active = 0;
+  int active = 0;  // index into `tabs`
+};
+
+struct WindowState {
+  std::vector<WorkspaceState> workspaces;  // at least one
+  int current = 0;                         // index into `workspaces`
 };
 
 struct SessionState {
@@ -39,8 +47,11 @@ struct SessionState {
 inline constexpr int kMaxNavigationsPerTab = 50;
 inline constexpr size_t kMaxTabsPerWindow = 500;
 inline constexpr size_t kMaxWindows = 32;
+inline constexpr size_t kMaxWorkspacesPerWindow = 64;
+inline constexpr size_t kMaxWorkspaceNameBytes = 160;
 
-// Binary format: magic, version, then windows/tabs/navigations (base::Pickle).
+// Binary format: magic, version, then windows/workspaces/tabs/navigations
+// (base::Pickle). Version 1 files (no workspaces) load as one workspace.
 std::string SerializeSession(const SessionState& state);
 // Returns nullopt for anything malformed; indices are clamped into range.
 std::optional<SessionState> ParseSession(std::string_view data);

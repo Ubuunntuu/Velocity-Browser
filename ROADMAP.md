@@ -55,7 +55,10 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Split screen: Ctrl+\ / toolbar button pairs the active tab with its neighbour; draggable divider (20–80%, double-click resets); clicking a half makes it active (outline + toolbar follow); paired tabs tinted; pair kept while visiting other tabs — user-confirmed 2026-12-13
   - Tab drag-and-drop (Chrome-style): dragged tab floats with the pointer (+ slides ahead); drop on a tab's middle = split (pair drawn as one tab-sized unit), on an edge = reorder; pull out of the strip = new window that follows the pointer (Wayland xdg_toplevel_drag via Widget::RunMoveLoop); dragging a window's only tab moves the window; dropping onto another window's strip combines them (same profile only) — user-confirmed 2026-12-13
   - ⬜ Split pair not restored after restart
-- ⬜ Workspaces
+- ✅ Workspaces: named, colored groups of tabs per window (own tabs, active tab and split); toolbar icon tinted with the current workspace's color opens a menu (switch, rename, delete with confirm, new); Ctrl+Alt+←/→ and Ctrl+Alt+N; saved in the session (format v2, v1 files load as one workspace) — user-confirmed 2026-12-13
+  - ⬜ Inactive workspaces' tabs stay loaded (suspension is Phase 3)
+
+**Phase 2 complete** (remaining ⬜ items above are follow-ups, not blockers).
 
 ## UI & performance pass (2026-12-13, user-confirmed)
 - ✅ Dark window chrome (dark color pipeline for all views controls), Chromium vector icons, state-driven hover circles (no stuck ink-drop ripples), buttons don't steal focus on click

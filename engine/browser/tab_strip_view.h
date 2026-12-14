@@ -18,7 +18,10 @@
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/ui_style.h"
 
-namespace views { class ImageButton; }
+namespace views {
+class ImageButton;
+class LabelButton;
+}  // namespace views
 
 namespace velocity {
 

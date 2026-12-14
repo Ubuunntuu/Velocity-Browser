@@ -19,10 +19,49 @@ namespace velocity {
 namespace {
 
 constexpr uint32_t kMagic = 0x56534553;  // "VSES"
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;  // 2: workspaces
 // Per-navigation cap on serialized page state (scroll/form state).
 constexpr int kMaxNavigationBytes = 256 * 1024;
 constexpr char kFileName[] = "Session";
+
+}  // namespace
+
+namespace {
+
+void WriteTabs(const std::vector<TabState>& tabs, base::Pickle& pickle) {
+  pickle.WriteInt(static_cast<int>(tabs.size()));
+  for (const TabState& tab : tabs) {
+    pickle.WriteInt(tab.current);
+    pickle.WriteInt(static_cast<int>(tab.navigations.size()));
+    for (const auto& nav : tab.navigations)
+      nav.WriteToPickle(kMaxNavigationBytes, &pickle);
+  }
+}
+
+// Reads a tab list; false if malformed. Indices are clamped.
+bool ReadTabs(base::PickleIterator& it, std::vector<TabState>& tabs) {
+  int tab_count;
+  if (!it.ReadInt(&tab_count) || tab_count < 0 ||
+      static_cast<size_t>(tab_count) > kMaxTabsPerWindow) {
+    return false;
+  }
+  for (int t = 0; t < tab_count; ++t) {
+    TabState tab;
+    int nav_count;
+    if (!it.ReadInt(&tab.current) || !it.ReadInt(&nav_count) ||
+        nav_count < 0 || nav_count > kMaxNavigationsPerTab) {
+      return false;
+    }
+    tab.navigations.resize(nav_count);
+    for (auto& nav : tab.navigations) {
+      if (!nav.ReadFromPickle(&it)) return false;
+    }
+    tab.current =
+        tab.navigations.empty() ? 0 : std::clamp(tab.current, 0, nav_count - 1);
+    tabs.push_back(std::move(tab));
+  }
+  return true;
+}
 
 }  // namespace
 
@@ -32,13 +71,13 @@ std::string SerializeSession(const SessionState& state) {
   pickle.WriteInt(kVersion);
   pickle.WriteInt(static_cast<int>(state.windows.size()));
   for (const WindowState& window : state.windows) {
-    pickle.WriteInt(window.active);
-    pickle.WriteInt(static_cast<int>(window.tabs.size()));
-    for (const TabState& tab : window.tabs) {
-      pickle.WriteInt(tab.current);
-      pickle.WriteInt(static_cast<int>(tab.navigations.size()));
-      for (const auto& nav : tab.navigations)
-        nav.WriteToPickle(kMaxNavigationBytes, &pickle);
+    pickle.WriteInt(window.current);
+    pickle.WriteInt(static_cast<int>(window.workspaces.size()));
+    for (const WorkspaceState& ws : window.workspaces) {
+      pickle.WriteString(ws.name.substr(0, kMaxWorkspaceNameBytes));
+      pickle.WriteInt(ws.color);
+      pickle.WriteInt(ws.active);
+      WriteTabs(ws.tabs, pickle);
     }
   }
   return std::string(reinterpret_cast<const char*>(pickle.data()),
@@ -46,42 +85,55 @@ std::string SerializeSession(const SessionState& state) {
 }
 
 std::optional<SessionState> ParseSession(std::string_view data) {
-  base::Pickle pickle = base::Pickle::WithUnownedBuffer(
-      base::as_byte_span(data));
+  base::Pickle pickle =
+      base::Pickle::WithUnownedBuffer(base::as_byte_span(data));
   base::PickleIterator it(pickle);
   uint32_t magic;
   int version, window_count;
   if (!it.ReadUInt32(&magic) || magic != kMagic || !it.ReadInt(&version) ||
-      version != kVersion || !it.ReadInt(&window_count) || window_count < 0 ||
-      static_cast<size_t>(window_count) > kMaxWindows) {
+      (version != 1 && version != 2) || !it.ReadInt(&window_count) ||
+      window_count < 0 || static_cast<size_t>(window_count) > kMaxWindows) {
     return std::nullopt;
   }
   SessionState state;
   for (int w = 0; w < window_count; ++w) {
     WindowState window;
-    int tab_count;
-    if (!it.ReadInt(&window.active) || !it.ReadInt(&tab_count) ||
-        tab_count < 0 || static_cast<size_t>(tab_count) > kMaxTabsPerWindow) {
-      return std::nullopt;
-    }
-    for (int t = 0; t < tab_count; ++t) {
-      TabState tab;
-      int nav_count;
-      if (!it.ReadInt(&tab.current) || !it.ReadInt(&nav_count) ||
-          nav_count < 0 || nav_count > kMaxNavigationsPerTab) {
+    if (version == 1) {  // one implicit workspace
+      WorkspaceState ws;
+      ws.name = "Workspace 1";
+      if (!it.ReadInt(&ws.active) || !ReadTabs(it, ws.tabs))
+        return std::nullopt;
+      window.workspaces.push_back(std::move(ws));
+    } else {
+      int ws_count;
+      if (!it.ReadInt(&window.current) || !it.ReadInt(&ws_count) ||
+          ws_count < 0 ||
+          static_cast<size_t>(ws_count) > kMaxWorkspacesPerWindow) {
         return std::nullopt;
       }
-      tab.navigations.resize(nav_count);
-      for (auto& nav : tab.navigations) {
-        if (!nav.ReadFromPickle(&it)) return std::nullopt;
+      for (int i = 0; i < ws_count; ++i) {
+        WorkspaceState ws;
+        if (!it.ReadString(&ws.name) ||
+            ws.name.size() > kMaxWorkspaceNameBytes ||
+            !it.ReadInt(&ws.color) || !it.ReadInt(&ws.active) ||
+            !ReadTabs(it, ws.tabs)) {
+          return std::nullopt;
+        }
+        window.workspaces.push_back(std::move(ws));
       }
-      tab.current = tab.navigations.empty()
-                        ? 0
-                        : std::clamp(tab.current, 0, nav_count - 1);
-      window.tabs.push_back(std::move(tab));
     }
-    if (window.tabs.empty()) continue;
-    window.active = std::clamp(window.active, 0, tab_count - 1);
+    for (auto& ws : window.workspaces) {
+      ws.active = ws.tabs.empty()
+                      ? 0
+                      : std::clamp(ws.active, 0,
+                                   static_cast<int>(ws.tabs.size()) - 1);
+    }
+    if (window.workspaces.empty()) continue;
+    bool any_tabs = false;
+    for (const auto& ws : window.workspaces) any_tabs |= !ws.tabs.empty();
+    if (!any_tabs) continue;  // nothing to restore in this window
+    window.current = std::clamp(window.current, 0,
+                                static_cast<int>(window.workspaces.size()) - 1);
     state.windows.push_back(std::move(window));
   }
   return state;

@@ -40,6 +40,7 @@
 #include "content/public/browser/page_navigator.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/downloads_bubble.h"
+#include "velocity/browser/workspaces_bubble.h"
 #include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/profiles_bubble.h"
@@ -66,7 +67,7 @@ enum class Command {
   kNewTab, kCloseTab, kNextTab, kPrevTab, kSelectTab, kFocusOmnibox,
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
   kShowDownloads, kReopenClosedTab, kNewWindow, kNewPrivateWindow,
-  kToggleSplit,
+  kToggleSplit, kNextWorkspace, kPrevWorkspace, kNewWorkspace,
   kReload, kBack, kForward,
 };
 
@@ -81,6 +82,7 @@ struct Shortcut {
 // cannot block Ctrl+W or Ctrl+T (same policy as Chrome).
 constexpr int kCtrl = ui::EF_CONTROL_DOWN;
 constexpr int kCtrlShift = ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN;
+constexpr int kCtrlAlt = ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN;
 constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_T, kCtrl, Command::kNewTab},
     {ui::VKEY_W, kCtrl, Command::kCloseTab},
@@ -109,6 +111,10 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_N, kCtrl, Command::kNewWindow},
     {ui::VKEY_N, kCtrlShift, Command::kNewPrivateWindow},
     {ui::VKEY_OEM_5, kCtrl, Command::kToggleSplit},  // Ctrl+Backslash
+    // Workspaces: Ctrl+Alt (KDE's desktop switching uses Meta+Ctrl).
+    {ui::VKEY_RIGHT, kCtrlAlt, Command::kNextWorkspace},
+    {ui::VKEY_LEFT, kCtrlAlt, Command::kPrevWorkspace},
+    {ui::VKEY_N, kCtrlAlt, Command::kNewWorkspace},
     {ui::VKEY_R, kCtrl, Command::kReload},
     {ui::VKEY_F5, 0, Command::kReload},
     {ui::VKEY_LEFT, ui::EF_ALT_DOWN, Command::kBack},
@@ -235,15 +241,33 @@ VelocityWindow* VelocityWindow::Create(
   // A new normal window after the last one closed (e.g. Ctrl+N from a
   // private window): resume saving the session.
   if (SessionStore* store = self->session_store()) store->Unfreeze();
-  if (restore) {
+  if (restore && !restore->workspaces.empty()) {
+    // Rebuild every workspace (tabs restored lazily: nothing loads until
+    // shown), then bring the saved current one forward.
     self->restoring_ = true;
-    for (const TabState& tab : restore->tabs) {
-      auto contents = self->NewContents();
-      RestoreTab(contents.get(), tab);
-      self->AddTab(std::move(contents), self->tabs_.size(),
-                   /*foreground=*/false);
+    self->workspaces_.clear();
+    for (const WorkspaceState& saved : restore->workspaces) {
+      for (const TabState& tab : saved.tabs) {
+        auto contents = self->NewContents();
+        RestoreTab(contents.get(), tab);
+        self->AddTab(std::move(contents), self->tabs_.size(),
+                     /*foreground=*/false);
+      }
+      Workspace ws;
+      ws.name = SanitizeProfileName(saved.name);
+      if (ws.name.empty()) ws.name = self->NextWorkspaceName();
+      ws.color = std::clamp(saved.color, 0, kProfileColorCount - 1);
+      ws.tabs = std::move(self->tabs_);
+      self->tabs_.clear();
+      ws.active = static_cast<size_t>(std::max(saved.active, 0));
+      self->workspaces_.push_back(std::move(ws));
     }
     self->restoring_ = false;
+    self->current_ws_ = static_cast<size_t>(std::clamp(
+        restore->current, 0, static_cast<int>(self->workspaces_.size()) - 1));
+    Workspace& current = self->workspaces_[self->current_ws_];
+    self->tabs_ = std::move(current.tabs);
+    current.tabs.clear();
   }
   if (adopted) {  // a tab dragged out of another window: moved, not reloaded
     self->AddTab(std::move(adopted), self->tabs_.size(), /*foreground=*/true);
@@ -255,8 +279,8 @@ VelocityWindow* VelocityWindow::Create(
           content::NavigationController::LoadURLParams(url));
     }
   } else {
-    self->SelectTab(static_cast<size_t>(
-        std::clamp(restore->active, 0, static_cast<int>(self->tabs_.size()) - 1)));
+    self->SelectTab(std::min(self->workspaces_[self->current_ws_].active,
+                             self->tabs_.size() - 1));
   }
 
   static bool first_window = true;
@@ -271,6 +295,7 @@ VelocityWindow* VelocityWindow::Create(
   } else {
     self->ActiveWebView()->RequestFocus();
   }
+  self->UpdateWorkspaceUI();
   ProfileManager::Get()->OnWindowsChanged(
       static_cast<VelocityBrowserContext*>(ctx), /*opened=*/true);
   return self;
@@ -335,8 +360,19 @@ SessionState VelocityWindow::CaptureSession(content::BrowserContext* ctx) {
   for (VelocityWindow* window : Windows()) {
     if (window->browser_context_ != ctx || window->tabs_.empty()) continue;
     WindowState w;
-    for (const auto& tab : window->tabs_) w.tabs.push_back(CaptureTab(tab.get()));
-    w.active = static_cast<int>(window->active_index_);
+    for (size_t i = 0; i < window->workspaces_.size(); ++i) {
+      const Workspace& ws = window->workspaces_[i];
+      const bool current = i == window->current_ws_;
+      const auto& tabs = current ? window->tabs_ : ws.tabs;
+      WorkspaceState saved;
+      saved.name = ws.name;
+      saved.color = ws.color;
+      for (const auto& tab : tabs) saved.tabs.push_back(CaptureTab(tab.get()));
+      saved.active =
+          static_cast<int>(current ? window->active_index_ : ws.active);
+      w.workspaces.push_back(std::move(saved));
+    }
+    w.current = static_cast<int>(window->current_ws_);
     state.windows.push_back(std::move(w));
   }
   return state;
@@ -357,6 +393,9 @@ void VelocityWindow::OnWebsiteAppearanceChanged() {
   // Pages re-read their preferences (ContentBrowserClient::
   // OverrideWebPreferences) and switch prefers-color-scheme live.
   for (const auto& tab : tabs_) tab->NotifyPreferencesChanged();
+  for (const Workspace& ws : workspaces_) {
+    for (const auto& tab : ws.tabs) tab->NotifyPreferencesChanged();
+  }
 }
 
 SessionStore* VelocityWindow::session_store() {
@@ -392,6 +431,7 @@ void VelocityWindow::CloseAll() {
 VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
     : browser_context_(ctx) {
   Windows().push_back(this);
+  workspaces_.push_back({"Workspace 1", 0});
 
   delegate_ = std::make_unique<views::WidgetDelegate>();
   delegate_->SetTitle(u"VELOCITY");
@@ -472,6 +512,13 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           weak),
       vector_icons::kDownloadIcon, u"Downloads (Ctrl+J)"));
   downloads_button_->SetVisible(false);  // appears with the first download
+  workspace_button_ = toolbar->AddChildView(style::MakeIconButton(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (w) ShowWorkspacesBubble(w->workspace_button_, w);
+          },
+          weak),
+      icons::kWorkspaces, u"Workspaces"));
   toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
@@ -587,6 +634,7 @@ VelocityWindow::~VelocityWindow() {
   bookmark_bar_ = nullptr;
   star_ = nullptr;
   downloads_button_ = nullptr;
+  workspace_button_ = nullptr;
   avatar_ = nullptr;
   omnibox_ = nullptr;
   back_ = nullptr;
@@ -594,6 +642,7 @@ VelocityWindow::~VelocityWindow() {
   widget_.reset();  // destroys the views tree
   delegate_.reset();
   tabs_.clear();
+  workspaces_.clear();  // tabs parked in other workspaces
   // Other windows remain: drop this one from the saved session (no-op once
   // the store is frozen at the profile's last window).
   if (store) store->MarkDirty();
@@ -841,6 +890,106 @@ void VelocityWindow::AttachDraggedTab(size_t index) {
   if (!CanAttachDraggedTab()) return;
   PendingMerge() = {weak_factory_.GetWeakPtr(), index};
   MovingWindow()->widget_->EndMoveLoop();  // TearOutTab finishes the move
+}
+
+std::string VelocityWindow::NextWorkspaceName() const {
+  for (int n = 1;; ++n) {
+    std::string name = "Workspace " + base::NumberToString(n);
+    bool used = false;
+    for (const Workspace& ws : workspaces_) used |= ws.name == name;
+    if (!used) return name;
+  }
+}
+
+void VelocityWindow::ParkCurrentWorkspace() {
+  // Pages stop being shown (they keep running, like background tabs).
+  web_view_->SetWebContents(nullptr);
+  split_view_->SetWebContents(nullptr);
+  Workspace& ws = workspaces_[current_ws_];
+  ws.tabs = std::move(tabs_);
+  tabs_.clear();
+  ws.active = active_index_;
+  ws.split = split_;
+  split_.reset();
+  active_index_ = 0;
+}
+
+void VelocityWindow::SwitchWorkspace(size_t index) {
+  if (index >= workspaces_.size() || index == current_ws_) return;
+  ParkCurrentWorkspace();
+  current_ws_ = index;
+  Workspace& ws = workspaces_[index];
+  tabs_ = std::move(ws.tabs);
+  ws.tabs.clear();
+  split_ = ws.split;
+  if (tabs_.empty()) {
+    AddTab(NewContents(), 0, /*foreground=*/true);
+  } else {
+    SelectTab(std::min(ws.active, tabs_.size() - 1));
+  }
+  UpdateWorkspaceUI();
+  if (auto* store = session_store()) store->MarkDirty();
+}
+
+void VelocityWindow::NewWorkspace() {
+  Workspace ws;
+  ws.name = NextWorkspaceName();
+  ws.color = static_cast<int>(workspaces_.size()) % kProfileColorCount;
+  workspaces_.push_back(std::move(ws));
+  SwitchWorkspace(workspaces_.size() - 1);  // starts with a new tab
+}
+
+void VelocityWindow::RenameWorkspace(size_t index, const std::string& name) {
+  std::string clean = SanitizeProfileName(name);
+  if (index >= workspaces_.size() || clean.empty()) return;
+  workspaces_[index].name = clean;
+  UpdateWorkspaceUI();
+  if (auto* store = session_store()) store->MarkDirty();
+}
+
+void VelocityWindow::DeleteWorkspace(size_t index) {
+  if (index >= workspaces_.size() || workspaces_.size() < 2) return;
+  if (index == current_ws_)
+    SwitchWorkspace(index == 0 ? 1 : index - 1);
+  // Its tabs close; each can still be reopened with Ctrl+Shift+T.
+  for (auto& tab : workspaces_[index].tabs) {
+    TabState closed = CaptureTab(tab.get());
+    if (!closed.navigations.empty())
+      closed_tabs_.push_back({std::move(closed), tabs_.size()});
+  }
+  while (closed_tabs_.size() > 25) closed_tabs_.erase(closed_tabs_.begin());
+  workspaces_.erase(workspaces_.begin() + index);
+  if (index < current_ws_) --current_ws_;
+  UpdateWorkspaceUI();
+  if (auto* store = session_store()) store->MarkDirty();
+}
+
+void VelocityWindow::CycleWorkspace(int delta) {
+  SwitchWorkspace(CycleTabIndex(current_ws_, workspaces_.size(), delta));
+}
+
+std::vector<VelocityWindow::WorkspaceInfo> VelocityWindow::GetWorkspaces()
+    const {
+  std::vector<WorkspaceInfo> out;
+  for (size_t i = 0; i < workspaces_.size(); ++i) {
+    const size_t count =
+        i == current_ws_ ? tabs_.size() : workspaces_[i].tabs.size();
+    out.push_back({workspaces_[i].name, ProfileColor(workspaces_[i].color),
+                   count, i == current_ws_});
+  }
+  return out;
+}
+
+void VelocityWindow::UpdateWorkspaceUI() {
+  // The toolbar icon takes the current workspace's color; name on hover.
+  const Workspace& ws = workspaces_[current_ws_];
+  style::SetButtonIcon(workspace_button_, icons::kWorkspaces,
+                       ProfileColor(ws.color));
+  const std::u16string name = base::UTF8ToUTF16(ws.name);
+  workspace_button_->SetTooltipText(
+      u"Workspace: " + name + u"\nCtrl+Alt+\u2190/\u2192 to switch, Ctrl+Alt+N for new");
+  workspace_button_->GetViewAccessibility().SetName(u"Workspaces, current: " +
+                                                    name);
 }
 
 void VelocityWindow::NewTab() {
@@ -1168,6 +1317,15 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 Create(ProfileManager::Get()->GetOrCreatePrivate(
                            w->original_profile()),
                        GURL());
+                break;
+              case Command::kNextWorkspace:
+                w->CycleWorkspace(+1);
+                break;
+              case Command::kPrevWorkspace:
+                w->CycleWorkspace(-1);
+                break;
+              case Command::kNewWorkspace:
+                w->NewWorkspace();
                 break;
               case Command::kToggleSplit:
                 w->ToggleSplit();

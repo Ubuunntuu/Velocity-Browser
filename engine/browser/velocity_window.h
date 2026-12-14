@@ -66,6 +66,21 @@ class VelocityWindow : public content::WebContentsDelegate,
       // A live tab moved in from another window (tab dragged out).
       std::unique_ptr<content::WebContents> adopted = nullptr);
   static bool HasWindowFor(content::BrowserContext* ctx);
+
+  // --- Workspaces: named groups of tabs in this window. The current one's
+  // tabs live in tabs_; the others are parked in workspaces_.
+  struct WorkspaceInfo {
+    std::string name;
+    SkColor color;
+    size_t tab_count;
+    bool current;
+  };
+  std::vector<WorkspaceInfo> GetWorkspaces() const;
+  void SwitchWorkspace(size_t index);
+  void NewWorkspace();  // Ctrl+Alt+N
+  void RenameWorkspace(size_t index, const std::string& name);
+  void DeleteWorkspace(size_t index);
+  void CycleWorkspace(int delta);  // Ctrl+Alt+Right / Left
   // Brings the most recent window of `ctx` forward; false if it has none.
   static bool ActivateWindowFor(content::BrowserContext* ctx);
   static void CloseWindowsFor(content::BrowserContext* ctx);
@@ -163,6 +178,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Opens chrome://<host>/ or switches to a tab already showing it.
   void ShowInternalPage(const char* host);
   void ReopenClosedTab();  // Ctrl+Shift+T
+
   // Takes a tab out (moving, not closing it): fixes up split, views and the
   // active tab. Leaves the window empty if it was the last tab.
   std::unique_ptr<content::WebContents> RemoveTab(size_t index);
@@ -172,6 +188,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   views::WebView* ActiveWebView();
   uintptr_t IdOf(size_t index) const;
   bool InSplit(size_t index) const;
+  void ParkCurrentWorkspace();
+  void UpdateWorkspaceUI();
+  std::string NextWorkspaceName() const;
   void OnDividerDragged(int x);
   PrefService* prefs();
   VelocityBrowserContext* original_profile();
@@ -192,6 +211,16 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
   std::vector<std::unique_ptr<content::WebContents>> tabs_;
+  struct Workspace {
+    std::string name;
+    int color = 0;
+    // Parked tabs (empty for the current workspace, whose tabs are tabs_).
+    std::vector<std::unique_ptr<content::WebContents>> tabs;
+    size_t active = 0;
+    std::optional<std::pair<uintptr_t, uintptr_t>> split;
+  };
+  std::vector<Workspace> workspaces_;  // never empty
+  size_t current_ws_ = 0;
   // Recently closed tabs of this window, newest last (Ctrl+Shift+T).
   struct ClosedTab {
     TabState state;
@@ -210,6 +239,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   raw_ptr<views::ImageButton> star_ = nullptr;
   raw_ptr<views::ImageButton> downloads_button_ = nullptr;
   raw_ptr<views::LabelButton> avatar_ = nullptr;
+  raw_ptr<views::ImageButton> workspace_button_ = nullptr;
   base::CallbackListSubscription profiles_subscription_;
   raw_ptr<content::DownloadManager> download_manager_ = nullptr;
   std::set<raw_ptr<download::DownloadItem>> observed_downloads_;

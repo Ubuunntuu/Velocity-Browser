@@ -49,6 +49,8 @@ source_set("velocity_lib") {
     "browser/velocity_views_delegate.h",
     "browser/velocity_window.cc",
     "browser/velocity_window.h",
+    "browser/workspaces_bubble.cc",
+    "browser/workspaces_bubble.h",
     "browser/webui/bookmarks_resources.h",
     "browser/webui/bookmarks_ui.cc",
     "browser/webui/bookmarks_ui.h",

@@ -71,3 +71,6 @@
   split, between tabs to reorder, out of the strip to get a new window that
   follows the pointer, or onto another window's tab strip to combine windows.
   Split pairs are drawn as one tab-sized unit.
+- Workspaces: named, colored groups of tabs per window, switched from a
+  toolbar icon or Ctrl+Alt+Left/Right (Ctrl+Alt+N for a new one), saved with
+  the session (session file format v2; older files load as one workspace).
