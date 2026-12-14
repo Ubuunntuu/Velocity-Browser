@@ -86,7 +86,9 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ GPU diagnostics: velocity://gpu (internally chrome://velocity-gpu; Chromium's own chrome://gpu untouched): GPU + driver, acceleration badge, per-feature status (GL, raster, canvas, WebGL/2, WebGPU, video decode/encode, Vulkan, Graphite), GPU-decoded/encoded codecs with max size, plain-language problems, details, Copy report; updates when GPU info arrives; waits for the GPU process before asking feature status (asking early is a fatal CHECK — fixed crash when opening it at startup) — user-confirmed 2026-12-14
   - 69/69 tests pass (codec grouping, ANGLE name cleanup, problem detection, URL mapping)
   - Security note: on NVIDIA/Linux the GPU process runs without seccomp-BPF (driver threads start before the sandbox; `--gpu-sandbox-start-early` makes the driver crash on `alarm`). Same as stock Chromium; renderers verified `Seccomp: 2`. A fix needs a Chromium sandbox-policy patch (not allowed); the page explains it
-- ⬜ Startup optimization · web benchmarks (after the release build)
+- ✅ Web benchmarks vs stock Chromium 159 (Chrome for Testing): JetStream 3 tie (159 vs 155), Speedometer 3.1 −32% (12.9 vs 19.0) — gap traced to missing PGO (see PERFORMANCE.md) (2026-12-14)
+- ⬜ PGO release build (official Linux profile for branch 8154) + Speedometer re-run
+- ⬜ Startup optimization
 
 ## Phase 4 — privacy (in progress)
 - ✅ HTTPS-only mode (Settings › Privacy, default on): top-level http navigations load as https; if that fails (no https, cert error, https→http redirect), or the URL can't be upgraded (custom port, form POST), velocity://not-secure warns first (Go back / Continue to site — allowed per site until restart). Exempt: localhost/*.localhost, loopback/private IPs, single-label hosts, .local/.lan/.home.arpa/.internal/.test. Verified in a hidden session: example.com upgraded, neverssl.com warned, localhost untouched — user-confirmed 2026-12-14

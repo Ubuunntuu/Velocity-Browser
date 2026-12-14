@@ -84,6 +84,32 @@ would see. The release binary is 352 MB (static, no symbols).
 Not yet tried: PGO (`chrome_pgo_phase = 2` needs a profile matching this
 Chromium version).
 
+### Web benchmarks: VELOCITY vs stock Chromium (2026-12-14)
+
+VELOCITY release build (159.0.8154.58, no PGO) vs **Chrome for Testing
+159.0.8154.59** (Google's official stock Chromium, built with PGO). Suites
+served from local copies of the WebKit repos (Speedometer 3.1, JetStream
+3.0) on localhost; each browser in its own hidden KWin session, fresh
+profile, 1280×800; two rounds, the second in reverse order. Scores were
+posted back by the suites (JetStream `report=true`) or by a same-origin
+wrapper (Speedometer). Round 2 was lower for both browsers (other load).
+
+| Suite (higher is better) | VELOCITY | Stock Chromium | VELOCITY vs stock |
+|---|---|---|---|
+| Speedometer 3.1 (DOM, layout, style) | 13.9, 12.0 → **12.9** | 20.1, 17.9 → **19.0** | **−32%** |
+| JetStream 3.0 (JavaScript, Wasm) | 170.7, 148.2 → **159.4** | 168.2, 141.0 → **154.6** | **+3% (tie)** |
+
+JetStream per test: median ratio 1.00 (from 0.79 richards-wasm to 1.47
+segmentation): the JS engine is on par. The gap is in Speedometer, which
+spends its time in Blink's C++ (DOM, style, layout, paint). That is where
+PGO pays off most, and it's the one build difference: our release build
+has `chrome_pgo_phase = 0`. The checkout names the official Linux profile
+for this exact branch (`chrome/build/linux.pgo.txt`, 92 MB, fetched by the
+`checkout_pgo_profiles` gclient hook).
+
+**Next:** PGO release build, then re-run Speedometer to see how much of
+the 32% it closes.
+
 ## Known levers (not yet measured)
 - **Spare renderer**: Chromium pre-starts one renderer so the
   next navigation is faster. Trading that off is a measured decision for
