@@ -7,6 +7,8 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/timer/timer.h"
+#include "ui/display/screen.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -164,6 +166,21 @@ std::vector<VelocityWindow*>& Windows() {
   static base::NoDestructor<std::vector<VelocityWindow*>> w;
   return *w;
 }
+// Tab dragging across windows: the window currently following the pointer
+// (always holding one tab), and the window that claimed it mid-drag.
+base::WeakPtr<VelocityWindow>& MovingWindow() {
+  static base::NoDestructor<base::WeakPtr<VelocityWindow>> w;
+  return *w;
+}
+struct MergeTarget {
+  base::WeakPtr<VelocityWindow> window;
+  size_t index = 0;
+};
+MergeTarget& PendingMerge() {
+  static base::NoDestructor<MergeTarget> m;
+  return *m;
+}
+
 base::OnceClosure& QuitClosure() {
   static base::NoDestructor<base::OnceClosure> q;
   return *q;
@@ -197,9 +214,11 @@ void VelocityWindow::SetQuitClosure(base::OnceClosure quit) {
 }
 
 // static
-VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
-                                       const GURL& url,
-                                       const WindowState* restore) {
+VelocityWindow* VelocityWindow::Create(
+    content::BrowserContext* ctx,
+    const GURL& url,
+    const WindowState* restore,
+    std::unique_ptr<content::WebContents> adopted) {
   auto* self = new VelocityWindow(ctx);  // deletes itself
 
   self->widget_ = std::make_unique<views::Widget>();
@@ -226,7 +245,9 @@ VelocityWindow* VelocityWindow::Create(content::BrowserContext* ctx,
     }
     self->restoring_ = false;
   }
-  if (url.is_valid() || self->tabs_.empty()) {
+  if (adopted) {  // a tab dragged out of another window: moved, not reloaded
+    self->AddTab(std::move(adopted), self->tabs_.size(), /*foreground=*/true);
+  } else if (url.is_valid() || self->tabs_.empty()) {
     auto* contents =
         self->AddTab(self->NewContents(), self->tabs_.size(), /*foreground=*/true);
     if (url.is_valid()) {
@@ -673,6 +694,153 @@ void VelocityWindow::CloseTab(size_t index) {
   }
   if (auto* store = session_store()) store->MarkDirty();
   // `doomed` is destroyed here, after the view no longer references it.
+}
+
+void VelocityWindow::MoveTab(size_t from, size_t to) {
+  if (from >= tabs_.size() || to >= tabs_.size() || from == to) return;
+  content::WebContents* was_active = active();
+  std::unique_ptr<content::WebContents> moving = std::move(tabs_[from]);
+  tabs_.erase(tabs_.begin() + from);
+  tabs_.insert(tabs_.begin() + to, std::move(moving));
+  active_index_ = static_cast<size_t>(IndexOf(was_active));
+  // A split's left/right follow tab order.
+  if (split_) {
+    int a = -1, b = -1;
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+      if (IdOf(i) == split_->first || IdOf(i) == split_->second)
+        (a < 0 ? a : b) = static_cast<int>(i);
+    }
+    if (a >= 0 && b >= 0) split_ = {IdOf(a), IdOf(b)};
+    UpdatePageViews();
+  }
+  UpdateTabStrip();
+  if (auto* store = session_store()) store->MarkDirty();
+}
+
+void VelocityWindow::SplitTabs(size_t dragged, size_t target) {
+  if (dragged >= tabs_.size() || target >= tabs_.size() || dragged == target)
+    return;
+  // Put the carried tab right after its partner, so the pair sits together
+  // (it is drawn as one tab-sized unit).
+  content::WebContents* carried = tabs_[dragged].get();
+  const size_t to = dragged < target ? target : target + 1;
+  if (to != dragged) MoveTab(dragged, to);
+  // After the move the partner is directly to the left of the carried tab.
+  const size_t a = static_cast<size_t>(IndexOf(carried));
+  split_ = {IdOf(a - 1), IdOf(a)};
+  SelectTab(a);  // the tab you carried becomes the active half
+}
+
+std::unique_ptr<content::WebContents> VelocityWindow::RemoveTab(
+    size_t index) {
+  if (InSplit(index)) split_.reset();
+  for (views::WebView* view : {web_view_.get(), split_view_.get()}) {
+    if (view->web_contents() == tabs_[index].get())
+      view->SetWebContents(nullptr);
+  }
+  std::unique_ptr<content::WebContents> removed = std::move(tabs_[index]);
+  tabs_.erase(tabs_.begin() + index);
+  if (!tabs_.empty()) {
+    if (index == active_index_) {
+      SelectTab(std::min(index, tabs_.size() - 1));
+    } else {
+      if (index < active_index_) --active_index_;
+      UpdatePageViews();
+      UpdateTabStrip();
+    }
+  }
+  if (auto* store = session_store()) store->MarkDirty();
+  return removed;
+}
+
+void VelocityWindow::DetachTab(size_t index) {
+  // Dragging out the only tab would just reopen the same window.
+  if (index >= tabs_.size() || tabs_.size() < 2) return;
+  // The live page (history, scroll, form state) moves to its own window.
+  Create(browser_context_, GURL(), nullptr, RemoveTab(index));
+}
+
+void VelocityWindow::OnTabDragStarted() {
+  // Wayland: start the window-drag session now, while the button is held,
+  // so a tab pulled out mid-drag can become a window that follows the
+  // pointer (no-op where the platform doesn't need it).
+  if (widget_->IsMoveLoopSupported())
+    widget_->PrepareForMoveLoop(views::Widget::MoveLoopSource::kMouse);
+}
+
+void VelocityWindow::TearOutTab(size_t index, const gfx::Vector2d& grab_offset) {
+  if (index >= tabs_.size()) return;
+  // Only tab: the whole window follows the pointer. Otherwise the tab moves
+  // into a new window, which follows the pointer.
+  VelocityWindow* moving =
+      tabs_.size() == 1
+          ? this
+          : Create(browser_context_, GURL(), nullptr, RemoveTab(index));
+  if (!moving->widget_->IsMoveLoopSupported()) return;
+  widget_->ReleaseCapture();  // the pointer now belongs to the moving window
+
+  base::WeakPtr<VelocityWindow> moving_weak = moving->weak_factory_.GetWeakPtr();
+  MovingWindow() = moving_weak;
+  PendingMerge() = {};
+  // While the window follows the pointer, all pointer events go to it, so
+  // other windows can't notice it passing over. Instead ask the platform
+  // which of our windows is under the pointer (Wayland: known from the
+  // drag's enter events), every 30 ms, only during the drag.
+  base::RepeatingTimer probe;
+  probe.Start(FROM_HERE, base::Milliseconds(30),
+              base::BindRepeating(&VelocityWindow::ProbeMergeTarget,
+                                  moving_weak));
+  // Nested loop: the window follows the pointer until the button is released
+  // or another window's tab strip claims the tab (AttachDraggedTab).
+  moving->widget_->RunMoveLoop(grab_offset,
+                               views::Widget::MoveLoopSource::kMouse,
+                               views::Widget::MoveLoopEscapeBehavior::kDontHide);
+  probe.Stop();
+  MovingWindow() = nullptr;
+  MergeTarget merge = std::exchange(PendingMerge(), {});
+  if (!merge.window || !moving_weak || moving_weak->tabs_.size() != 1) return;
+
+  // Combine: the tab (live, nothing reloads) joins the other window and the
+  // emptied window closes.
+  VelocityWindow* from = moving_weak.get();
+  VelocityWindow* into = merge.window.get();
+  std::unique_ptr<content::WebContents> tab = from->RemoveTab(0);
+  from->widget_->Hide();
+  from->widget_->Close();
+  into->AddTab(std::move(tab), merge.index, /*foreground=*/true);
+  into->widget_->Activate();
+}
+
+// static
+void VelocityWindow::ProbeMergeTarget(base::WeakPtr<VelocityWindow> moving) {
+  if (!moving || PendingMerge().window) return;
+  display::Screen* screen = display::Screen::Get();
+  const gfx::Point cursor = screen->GetCursorScreenPoint();
+  gfx::NativeWindow under = screen->GetLocalProcessWindowAtPoint(
+      cursor, {moving->widget_->GetNativeWindow()});
+  if (!under) return;
+  for (VelocityWindow* w : Windows()) {
+    if (w == moving.get() || w->widget_->GetNativeWindow() != under) continue;
+    if (!w->CanAttachDraggedTab()) return;
+    gfx::Point in_strip = cursor;
+    views::View::ConvertPointFromScreen(w->tab_strip_, &in_strip);
+    if (in_strip.y() >= 0 && in_strip.y() <= w->tab_strip_->height())
+      w->AttachDraggedTab(w->tab_strip_->InsertionIndexAt(in_strip.x()));
+    return;
+  }
+}
+
+bool VelocityWindow::CanAttachDraggedTab() {
+  VelocityWindow* moving = MovingWindow().get();
+  // Same profile only (never private <-> normal, never across profiles).
+  return moving && moving != this && !PendingMerge().window &&
+         moving->browser_context_ == browser_context_;
+}
+
+void VelocityWindow::AttachDraggedTab(size_t index) {
+  if (!CanAttachDraggedTab()) return;
+  PendingMerge() = {weak_factory_.GetWeakPtr(), index};
+  MovingWindow()->widget_->EndMoveLoop();  // TearOutTab finishes the move
 }
 
 void VelocityWindow::NewTab() {

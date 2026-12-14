@@ -31,7 +31,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Ctrl/middle-click and target=_blank open tabs next to the opener; window.close() closes its tab
 - ✅ Popup blocker: window.open() without a user gesture is refused
 - ✅ Tab index logic unit-tested (14/14 tests pass)
-- ⬜ Tab drag-reorder · vertical tabs (Phase 7 UI)
+- ⬜ Vertical tabs (Phase 7 UI)
 - ✅ History: //components/history HistoryService (SQLite, off-UI-thread), per-tab recorder, velocity://history (search, delete, clear all, paging), Ctrl+H — user-confirmed 2026-12-13
   - http(s) only, embedded credentials stripped, strict CSP + Trusted Types on the page, 19/19 tests pass
 - ⬜ History: visited-link coloring, omnibox suggestions, favicons
@@ -53,6 +53,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - Isolation test: a page in profile B saw none of profile A's cookie/localStorage, and no file in B's folder held A's data; 38/38 tests pass
 - ✅ Graceful shutdown on SIGTERM/SIGINT/SIGHUP (content has no handler: logout/kill killed VELOCITY instantly and could lose ~10 s of settings/history); windows close normally, then everything saves · workspaces · split screen
 - ✅ Split screen: Ctrl+\ / toolbar button pairs the active tab with its neighbour; draggable divider (20–80%, double-click resets); clicking a half makes it active (outline + toolbar follow); paired tabs tinted; pair kept while visiting other tabs — user-confirmed 2026-12-13
+  - Tab drag-and-drop (Chrome-style): dragged tab floats with the pointer (+ slides ahead); drop on a tab's middle = split (pair drawn as one tab-sized unit), on an edge = reorder; pull out of the strip = new window that follows the pointer (Wayland xdg_toplevel_drag via Widget::RunMoveLoop); dragging a window's only tab moves the window; dropping onto another window's strip combines them (same profile only) — user-confirmed 2026-12-13
   - ⬜ Split pair not restored after restart
 - ⬜ Workspaces
 

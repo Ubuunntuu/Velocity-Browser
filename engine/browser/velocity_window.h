@@ -15,6 +15,7 @@
 #include "components/bookmarks/browser/base_bookmark_model_observer.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/download_manager.h"
+#include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
@@ -58,9 +59,12 @@ class VelocityWindow : public content::WebContentsDelegate,
   // active one loads now; the rest load when first shown). A valid `url`
   // opens as an extra, active tab. With neither, the window starts on a new
   // tab with the address bar focused.
-  static VelocityWindow* Create(content::BrowserContext* ctx,
-                                const GURL& url,
-                                const WindowState* restore = nullptr);
+  static VelocityWindow* Create(
+      content::BrowserContext* ctx,
+      const GURL& url,
+      const WindowState* restore = nullptr,
+      // A live tab moved in from another window (tab dragged out).
+      std::unique_ptr<content::WebContents> adopted = nullptr);
   static bool HasWindowFor(content::BrowserContext* ctx);
   // Brings the most recent window of `ctx` forward; false if it has none.
   static bool ActivateWindowFor(content::BrowserContext* ctx);
@@ -81,6 +85,15 @@ class VelocityWindow : public content::WebContentsDelegate,
   void SelectTab(size_t index) override;
   void CloseTab(size_t index) override;
   void NewTab() override;
+  void MoveTab(size_t from, size_t to) override;
+  void SplitTabs(size_t dragged, size_t target) override;
+  void DetachTab(size_t index) override;
+  void OnTabDragStarted() override;
+  void TearOutTab(size_t index, const gfx::Vector2d& grab_offset) override;
+  bool CanAttachDraggedTab() override;
+  // During a window drag: snap the tab into the tab strip under the pointer.
+  static void ProbeMergeTarget(base::WeakPtr<VelocityWindow> moving);
+  void AttachDraggedTab(size_t index) override;
 
   // content::WebContentsDelegate
   content::WebContents* OpenURLFromTab(
@@ -150,6 +163,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Opens chrome://<host>/ or switches to a tab already showing it.
   void ShowInternalPage(const char* host);
   void ReopenClosedTab();  // Ctrl+Shift+T
+  // Takes a tab out (moving, not closing it): fixes up split, views and the
+  // active tab. Leaves the window empty if it was the last tab.
+  std::unique_ptr<content::WebContents> RemoveTab(size_t index);
   // Split screen (Ctrl+\): active tab side by side with its neighbour.
   void ToggleSplit();
   void UpdatePageViews();  // which tab(s) the page area shows

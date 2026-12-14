@@ -1,14 +1,22 @@
 #include "velocity/browser/tab_strip_view.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <utility>
+
+#include "base/logging.h"
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "cc/paint/paint_flags.h"
 #include "ui/events/event.h"
+#include "ui/gfx/canvas.h"
+#include "ui/compositor/layer.h"
+#include "ui/gfx/geometry/rect_f.h"
+#include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/background.h"
@@ -85,13 +93,80 @@ class TabView : public views::View {
     SetCanProcessEventsWithinSubtree(false);
   }
 
+  // Drop feedback painted on top of the tab while another tab is dragged.
+  enum class Mark { kNone, kSplit, kBefore, kAfter, kDragged };
+  void SetMark(Mark mark) {
+    if (mark_ == mark) return;
+    mark_ = mark;
+    SchedulePaint();
+  }
+
   bool OnMousePressed(const ui::MouseEvent& event) override {
     if (event.IsOnlyMiddleMouseButton()) {
       strip_->PostClose(index_);
     } else if (event.IsOnlyLeftMouseButton()) {
+      press_point_ = event.location();
       strip_->PostSelect(index_);
     }
+    return true;  // also captures the mouse, so drags keep coming to us
+  }
+
+  bool OnMouseDragged(const ui::MouseEvent& event) override {
+    if (!event.IsOnlyLeftMouseButton()) return false;
+    constexpr int kDragThreshold = 6;  // px before a click becomes a drag
+    if (!dragging_) {
+      gfx::Vector2d moved = event.location() - press_point_;
+      if (std::abs(moved.x()) < kDragThreshold &&
+          std::abs(moved.y()) < kDragThreshold) {
+        return true;
+      }
+      dragging_ = true;
+      strip_->BeginDrag(index_, press_point_);
+    }
+    strip_->UpdateDrag(ToStrip(event.location()));
     return true;
+  }
+
+  void OnMouseReleased(const ui::MouseEvent& event) override {
+    if (!dragging_) return;
+    dragging_ = false;
+    strip_->EndDrag(ToStrip(event.location()));
+  }
+
+  void OnMouseCaptureLost() override {
+    if (!dragging_) return;
+    dragging_ = false;
+    strip_->CancelDrag();
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    views::View::OnPaint(canvas);  // background
+    switch (mark_) {
+      case Mark::kNone:
+        break;
+      case Mark::kDragged: {  // fade the tab being carried
+        const SkColor veil = SkColorSetA(strip_->palette().frame, 0x99);
+        canvas->FillRect(GetLocalBounds(), veil);
+        break;
+      }
+      case Mark::kSplit: {  // "drop here to split with this tab"
+        cc::PaintFlags flags;
+        flags.setAntiAlias(true);
+        flags.setStyle(cc::PaintFlags::kStroke_Style);
+        flags.setStrokeWidth(2);
+        flags.setColor(style::kAccent);
+        gfx::RectF r(GetLocalBounds());
+        r.Inset(1);
+        canvas->DrawRoundRect(r, kTabRadius, flags);
+        break;
+      }
+      case Mark::kBefore:
+      case Mark::kAfter: {  // insertion bar
+        const int x = mark_ == Mark::kBefore ? 0 : width() - 3;
+        canvas->FillRect(gfx::Rect(x, 4, 3, height() - 8), style::kAccent);
+        break;
+      }
+    }
   }
   void OnMouseEntered(const ui::MouseEvent&) override {
     hovered_ = true;
@@ -104,6 +179,11 @@ class TabView : public views::View {
 
  private:
   void OnClosePressed() { strip_->PostClose(index_); }
+
+  gfx::Point ToStrip(gfx::Point p) const {
+    views::View::ConvertPointToTarget(this, strip_, &p);
+    return p;
+  }
 
   void UpdateBackground() {
     const style::Palette& p = strip_->palette();
@@ -127,6 +207,9 @@ class TabView : public views::View {
   bool hovered_ = false;
   bool paired_ = false;
   bool first_update_ = true;
+  bool dragging_ = false;
+  gfx::Point press_point_;
+  Mark mark_ = Mark::kNone;
 };
 
 BEGIN_METADATA(TabView)
@@ -173,9 +256,24 @@ TabStripView::TabStripView(TabStripDelegate* delegate, bool is_private)
         u"Private window: history, cookies and site data are not saved");
   }
   SetPreferredSize(gfx::Size(0, kHeight));
+  // Pre-target: also sees events aimed at the tabs inside the strip.
+  class HoverHandler : public ui::EventHandler {
+   public:
+    explicit HoverHandler(TabStripView* strip) : strip_(strip) {}
+    void OnMouseEvent(ui::MouseEvent* event) override {
+      strip_->OnHoverEvent(event);
+    }
+
+   private:
+    raw_ptr<TabStripView> strip_;
+  };
+  hover_handler_ = std::make_unique<HoverHandler>(this);
+  AddPreTargetHandler(hover_handler_.get());
 }
 
-TabStripView::~TabStripView() = default;
+TabStripView::~TabStripView() {
+  RemovePreTargetHandler(hover_handler_.get());
+}
 
 void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
   // A single tab that wasn't here before grows in (not the window's first).
@@ -217,7 +315,13 @@ void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
     }
     view->Update(i, tabs[i], i == active);
   }
-  if (old_count != tabs.size()) UpdateTabWidths();
+  // Count changes and split pairing both change tab widths.
+  size_t paired_now = 0;
+  for (const TabInfo& t : tabs) paired_now += t.paired;
+  if (old_count != tabs.size() || paired_now != last_paired_count_) {
+    last_paired_count_ = paired_now;
+    UpdateTabWidths();
+  }
 }
 
 void TabStripView::OnBoundsChanged(const gfx::Rect& previous_bounds) {
@@ -231,9 +335,13 @@ void TabStripView::UpdateTabWidths() {
   const int available = width() - GetInsets().width() - 16 /*margins*/ -
                         new_tab_button_->GetPreferredSize().width() - 8 -
                         spacing;
+  // A split pair occupies one tab's width, so it counts as one slot.
+  size_t paired = 0;
+  for (const TabInfo& t : tabs_) paired += t.paired;
+  const int slots = static_cast<int>(n - std::min(paired, n) / 2);
   tab_width_ = width() == 0
                    ? kMaxTabWidth
-                   : std::clamp(available / static_cast<int>(n), kMinTabWidth,
+                   : std::clamp(available / std::max(slots, 1), kMinTabWidth,
                                 kMaxTabWidth);
   ApplyTabWidths();
 }
@@ -243,8 +351,10 @@ void TabStripView::UpdateTabWidths() {
 void TabStripView::ApplyTabWidths() {
   const auto& views = tabs_container_->children();
   for (size_t i = 0; i < views.size(); ++i) {
-    int w = tab_width_;
     const uintptr_t id = i < tabs_.size() ? tabs_[i].id : 0;
+    // Each half of a split pair is half a tab wide (minus the 2 px gap).
+    int w = i < tabs_.size() && tabs_[i].paired ? (tab_width_ - 2) / 2
+                                                : tab_width_;
     if (id && id == closing_id_) {
       double t = gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT,
                                             close_animation_.GetCurrentValue());
@@ -257,6 +367,172 @@ void TabStripView::ApplyTabWidths() {
     views[i]->SetPreferredSize(gfx::Size(std::max(w, 0), kHeight - 6));
   }
   InvalidateLayout();
+}
+
+size_t TabStripView::InsertionIndexAt(int x) const {
+  const auto& tabs = tabs_container_->children();
+  for (size_t i = 0; i < tabs.size(); ++i) {
+    const int mid = tabs_container_->x() + tabs[i]->x() + tabs[i]->width() / 2;
+    if (x < mid) return i;
+  }
+  return tabs.size();
+}
+
+void TabStripView::OnHoverEvent(ui::MouseEvent* event) {
+  const ui::EventType type = event->type();
+  if (type == ui::EventType::kMouseExited) {
+    if (!dragging_) ShowDropFeedback({});
+    return;
+  }
+  if (type != ui::EventType::kMouseMoved &&
+      type != ui::EventType::kMouseDragged &&
+      type != ui::EventType::kMouseEntered) {
+    return;
+  }
+  // Only for a window carried in from elsewhere, never our own tab drag.
+  if (dragging_ || !delegate_->CanAttachDraggedTab()) return;
+  gfx::Point p = event->root_location();
+  views::View::ConvertPointFromWidget(this, &p);
+  if (p.y() < 0 || p.y() > height()) return;
+  // Pointer is over this strip: take the tab here (Chrome-style snap in).
+  const size_t index = InsertionIndexAt(p.x());
+  ShowDropFeedback({});
+  delegate_->AttachDraggedTab(index);
+}
+
+DropTarget TabStripView::DropAt(const gfx::Point& point) const {
+  if (!dragging_) return {};
+  std::vector<TabSpan> spans;
+  for (views::View* tab : tabs_container_->children()) {
+    spans.push_back({tabs_container_->x() + tab->x(), tab->width()});
+  }
+  return ComputeDrop(point.x(), point.y(), height(), spans, *dragging_);
+}
+
+void TabStripView::ShowDropFeedback(const DropTarget& target) {
+  const auto& tabs = tabs_container_->children();
+  for (size_t i = 0; i < tabs.size(); ++i) {
+    auto mark = TabView::Mark::kNone;
+    if (dragging_ && i == *dragging_) {
+      mark = TabView::Mark::kNone;  // it floats with the pointer instead
+    } else if (target.action == DropAction::kSplit && i == target.index) {
+      mark = TabView::Mark::kSplit;
+    } else if (target.action == DropAction::kMove && dragging_) {
+      // Bar where the tab would land, relative to the tabs as shown now.
+      const size_t d = *dragging_;
+      const size_t to = target.index;
+      if (to < d && i == to) mark = TabView::Mark::kBefore;
+      if (to > d && i == to) mark = TabView::Mark::kAfter;
+    }
+    static_cast<TabView*>(tabs[i])->SetMark(mark);
+  }
+}
+
+void TabStripView::BeginDrag(size_t index, const gfx::Point& grab) {
+  delegate_->OnTabDragStarted();
+  if (tabs_container_->children().size() == 1) {
+    // Only tab: dragging it moves the whole window (like Chrome), right away.
+    const gfx::Vector2d offset(GetInsets().left() + 8 + grab.x(),
+                               GetInsets().top() + 6 + grab.y());
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<TabStripView> strip, size_t index,
+                          gfx::Vector2d offset) {
+                         if (strip) strip->delegate_->TearOutTab(index, offset);
+                       },
+                       weak_factory_.GetWeakPtr(), index, offset));
+    return;  // no in-strip drag
+  }
+  dragging_ = index;
+  drag_grab_ = grab;
+  // The carried tab floats above the others on its own layer (so it isn't
+  // clipped by the strip) and follows the pointer; its slot stays empty.
+  views::View* tab = tabs_container_->children()[index];
+  tab->SetPaintToLayer();
+  tab->layer()->SetFillsBoundsOpaquely(false);
+  tab->layer()->SetOpacity(0.92f);
+  new_tab_button_->SetPaintToLayer();  // so it can slide ahead of the tab
+  new_tab_button_->layer()->SetFillsBoundsOpaquely(false);
+  ShowDropFeedback({});
+}
+
+void TabStripView::UpdateDrag(const gfx::Point& point) {
+  if (!dragging_) return;
+  const DropTarget target = DropAt(point);
+  if (target.action == DropAction::kDetach) {
+    // Pulled out of the strip: hand over to a real window that follows the
+    // pointer (Wayland: compositor-driven via xdg_toplevel_drag).
+    const size_t index = *dragging_;
+    const gfx::Vector2d offset(GetInsets().left() + 8 + drag_grab_.x(),
+                               GetInsets().top() + 6 + drag_grab_.y());
+    CancelDrag();
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<TabStripView> strip, size_t index,
+                          gfx::Vector2d offset) {
+                         if (strip) strip->delegate_->TearOutTab(index, offset);
+                       },
+                       weak_factory_.GetWeakPtr(), index, offset));
+    return;
+  }
+  // Follow the pointer horizontally, staying in the strip.
+  views::View* tab = tabs_container_->children()[*dragging_];
+  const int slot_x = tabs_container_->x() + tab->x();
+  // The tab may travel from the first slot into the free space on the right;
+  // the + button slides along ahead of it so it never ends up past +.
+  const int plus_w = new_tab_button_->width();
+  const int min_x = tabs_container_->x();
+  const int max_x = std::max(
+      min_x, width() - GetInsets().right() - 8 - plus_w - 4 - tab->width());
+  const int dx = std::clamp(point.x() - drag_grab_.x(), min_x, max_x) - slot_x;
+  gfx::Transform shift;
+  shift.Translate(dx, 0);
+  if (tab->layer()) tab->layer()->SetTransform(shift);
+  const int tabs_right = tabs_container_->x() + tabs_container_->width();
+  const int plus_dx = std::max(0, slot_x + dx + tab->width() - tabs_right);
+  gfx::Transform plus_shift;
+  plus_shift.Translate(plus_dx, 0);
+  if (new_tab_button_->layer()) new_tab_button_->layer()->SetTransform(plus_shift);
+  ShowDropFeedback(target);
+}
+
+void TabStripView::EndDrag(const gfx::Point& point) {
+  const DropTarget target = DropAt(point);
+  const size_t dragged = dragging_.value_or(0);
+  CancelDrag();  // clears feedback
+  if (target.action == DropAction::kNone) return;
+  // Act after the mouse handler unwinds: these rebuild or move tab views.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<TabStripView> strip, DropTarget target,
+             size_t dragged) {
+            if (!strip) return;
+            switch (target.action) {
+              case DropAction::kMove:
+                strip->delegate_->MoveTab(dragged, target.index);
+                break;
+              case DropAction::kSplit:
+                strip->delegate_->SplitTabs(dragged, target.index);
+                break;
+              case DropAction::kDetach:
+                strip->delegate_->DetachTab(dragged);
+                break;
+              case DropAction::kNone:
+                break;
+            }
+          },
+          weak_factory_.GetWeakPtr(), target, dragged));
+}
+
+void TabStripView::CancelDrag() {
+  if (dragging_ && *dragging_ < tabs_container_->children().size()) {
+    views::View* tab = tabs_container_->children()[*dragging_];
+    if (tab->layer()) tab->DestroyLayer();  // back into its slot
+  }
+  if (new_tab_button_->layer()) new_tab_button_->DestroyLayer();
+  dragging_.reset();
+  ShowDropFeedback({});
 }
 
 void TabStripView::PostSelect(size_t index) {

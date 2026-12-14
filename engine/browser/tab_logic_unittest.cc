@@ -30,4 +30,36 @@ TEST(TabLogic, NumberKeys) {
   EXPECT_EQ(std::nullopt, TabIndexForNumberKey(1, 0));
 }
 
+// Three 100 px tabs at x = 0, 100, 200 in a 34 px tall strip.
+std::vector<TabSpan> Tabs() {
+  return {{0, 100}, {100, 100}, {200, 100}};
+}
+
+TEST(TabDrop, MiddleOfAnotherTabSplits) {
+  DropTarget t = ComputeDrop(250, 10, 34, Tabs(), /*dragged=*/0);
+  EXPECT_EQ(DropAction::kSplit, t.action);
+  EXPECT_EQ(2u, t.index);
+  EXPECT_EQ(DropAction::kNone, ComputeDrop(50, 10, 34, Tabs(), 0).action);
+}
+
+TEST(TabDrop, EdgesAndEmptySpaceMove) {
+  DropTarget right_edge = ComputeDrop(290, 10, 34, Tabs(), 0);  // after tab 2
+  EXPECT_EQ(DropAction::kMove, right_edge.action);
+  EXPECT_EQ(2u, right_edge.index);
+  DropTarget left_edge = ComputeDrop(105, 10, 34, Tabs(), 2);  // before tab 1
+  EXPECT_EQ(DropAction::kMove, left_edge.action);
+  EXPECT_EQ(1u, left_edge.index);
+  DropTarget past_end = ComputeDrop(400, 10, 34, Tabs(), 0);
+  EXPECT_EQ(DropAction::kMove, past_end.action);
+  EXPECT_EQ(2u, past_end.index);
+  // Dropping right next to itself changes nothing.
+  EXPECT_EQ(DropAction::kNone, ComputeDrop(105, 10, 34, Tabs(), 0).action);
+}
+
+TEST(TabDrop, FarFromStripDetaches) {
+  EXPECT_EQ(DropAction::kDetach, ComputeDrop(150, 200, 34, Tabs(), 1).action);
+  EXPECT_EQ(DropAction::kDetach, ComputeDrop(150, -60, 34, Tabs(), 1).action);
+  EXPECT_NE(DropAction::kDetach, ComputeDrop(150, 60, 34, Tabs(), 1).action);
+}
+
 }  // namespace velocity

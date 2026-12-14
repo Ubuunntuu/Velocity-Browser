@@ -67,3 +67,7 @@
   draggable divider; the toolbar follows the clicked half.
 - Test scripts run their hidden KWin sessions on a private D-Bus; sharing the
   desktop bus had deactivated the real KWin's global shortcuts (Alt+Tab).
+- Tab drag-and-drop: tabs float with the pointer; drop on another tab to
+  split, between tabs to reorder, out of the strip to get a new window that
+  follows the pointer, or onto another window's tab strip to combine windows.
+  Split pairs are drawn as one tab-sized unit.
