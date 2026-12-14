@@ -33,6 +33,20 @@ TEST_F(VelocityUrls, ShortFormNormalizes) {
   EXPECT_TRUE(VelocityToInternalURL(&url));
 }
 
+TEST_F(VelocityUrls, GpuPageHasItsOwnInternalName) {
+  GURL url("velocity://gpu/");
+  ASSERT_TRUE(VelocityToInternalURL(&url));
+  EXPECT_EQ(GURL("chrome://velocity-gpu/"), url);
+  ASSERT_TRUE(InternalToVelocityURL(&url));
+  EXPECT_EQ(GURL("velocity://gpu/"), url);
+  // Chromium's own chrome://gpu is not ours and is never renamed.
+  GURL theirs("chrome://gpu/");
+  EXPECT_FALSE(InternalToVelocityURL(&theirs));
+  // The internal name isn't a velocity:// page either.
+  GURL internal_name("velocity://velocity-gpu/");
+  EXPECT_FALSE(VelocityToInternalURL(&internal_name));
+}
+
 TEST_F(VelocityUrls, LeavesEverythingElseAlone) {
   for (const char* spec :
        {"velocity://evil/", "chrome://gpu/", "https://settings/"}) {

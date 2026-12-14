@@ -25,6 +25,7 @@
 #include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/performance_controller.h"
+#include "velocity/browser/webui/gpu_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
@@ -57,6 +58,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<ProfilesUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<PerformanceUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<GpuUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   // Encryption key for profile data: the desktop keyring via the freedesktop

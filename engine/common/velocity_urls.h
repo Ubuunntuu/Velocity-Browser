@@ -15,10 +15,11 @@ namespace velocity {
 
 inline constexpr char kVelocityScheme[] = "velocity";
 
-// history, bookmarks, downloads, settings, profiles, performance.
+// history, bookmarks, downloads, settings, profiles, performance, gpu.
 bool IsVelocityPage(std::string_view host);
 
-// "velocity://settings/x" -> "chrome://settings/x" (in place). Returns false,
+// "velocity://settings/x" -> "chrome://settings/x" (in place; velocity://gpu
+// is chrome://velocity-gpu, as Chromium owns chrome://gpu). Returns false,
 // leaving `url` untouched, for anything else.
 bool VelocityToInternalURL(GURL* url);
 

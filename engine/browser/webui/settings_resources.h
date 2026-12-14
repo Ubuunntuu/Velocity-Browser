@@ -82,6 +82,7 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       suspended sooner whatever the profile.</p>
     <button id="open-performance" type="button">Open performance monitor
       <span class="kbd">Shift+Esc</span></button>
+    <button id="open-gpu" type="button">Graphics diagnostics</button>
   </section>
 
   <section>
@@ -245,7 +246,9 @@ clear.addEventListener('click', async () => {
 });
 
 document.getElementById('open-performance')
-    .addEventListener('click', () => send('openPerformance'));
+    .addEventListener('click', () => send('openPage', 'performance'));
+document.getElementById('open-gpu')
+    .addEventListener('click', () => send('openPage', 'gpu'));
 
 init();
 )JS";

@@ -26,6 +26,7 @@
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
+#include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/settings_resources.h"
 
 namespace velocity {
@@ -73,8 +74,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
         "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
                                          base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
-        "openPerformance",
-        base::BindRepeating(&SettingsHandler::HandleOpenPerformance,
+        "openPage",
+        base::BindRepeating(&SettingsHandler::HandleOpenPage,
                             base::Unretained(this)));
   }
 
@@ -91,10 +92,16 @@ class SettingsHandler : public content::WebUIMessageHandler {
 
   // args: [callbackId]. Browser-initiated, so it doesn't rely on one
   // WebUI page being allowed to navigate to another.
-  void HandleOpenPerformance(const base::ListValue& args) {
+  // args: [callbackId, "performance"|"gpu"]; nothing else can be opened.
+  void HandleOpenPage(const base::ListValue& args) {
+    if (args.size() != 2 || !args[1].is_string()) return;
+    const std::string& page = args[1].GetString();
+    if (page != "performance" && page != "gpu") return;
+    GURL url = VelocityPageURL(page);
+    if (!VelocityToInternalURL(&url)) return;
     web_ui()->GetWebContents()->GetController().LoadURL(
-        GURL("chrome://performance/"), content::Referrer(),
-        ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+        url, content::Referrer(), ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
+        std::string());
   }
 
   // args: [callbackId] -> current settings + choices

@@ -95,3 +95,5 @@
   Battery saver and Custom decide when background tabs freeze or suspend and
   whether pages run in energy-saving mode. Low system memory makes every
   profile suspend idle tabs sooner.
+- velocity://gpu: graphics diagnostics (GPU, driver, accelerated features,
+  video codecs, problems explained in plain words, copyable report).

@@ -8,30 +8,55 @@ namespace {
 
 constexpr char kInternalScheme[] = "chrome";
 
-bool SwapScheme(GURL* url, std::string_view from, std::string_view to) {
-  if (!url->is_valid() || !url->SchemeIs(from) ||
-      !IsVelocityPage(url->host())) {
-    return false;
+// velocity://<page> <-> chrome://<internal host>. Usually the same name; a
+// different one where Chromium already owns the chrome:// name (its own
+// chrome://gpu technical dump stays separate from velocity://gpu).
+struct Page {
+  std::string_view velocity_host;
+  std::string_view internal_host;
+};
+constexpr Page kPages[] = {
+    {"history", "history"},         {"bookmarks", "bookmarks"},
+    {"downloads", "downloads"},     {"settings", "settings"},
+    {"profiles", "profiles"},       {"performance", "performance"},
+    {"gpu", "velocity-gpu"},
+};
+
+bool Swap(GURL* url, std::string_view from_scheme, std::string_view to_scheme,
+          bool to_internal) {
+  if (!url->is_valid() || !url->SchemeIs(from_scheme)) return false;
+  for (const Page& page : kPages) {
+    const std::string_view from =
+        to_internal ? page.velocity_host : page.internal_host;
+    const std::string_view to =
+        to_internal ? page.internal_host : page.velocity_host;
+    if (url->host() != from) continue;
+    GURL::Replacements r;
+    r.SetSchemeStr(to_scheme);
+    r.SetHostStr(to);
+    GURL swapped = url->ReplaceComponents(r);
+    if (!swapped.is_valid()) return false;
+    *url = std::move(swapped);
+    return true;
   }
-  GURL::Replacements r;
-  r.SetSchemeStr(to);
-  *url = url->ReplaceComponents(r);
-  return url->is_valid();
+  return false;
 }
 
 }  // namespace
 
 bool IsVelocityPage(std::string_view host) {
-  return host == "history" || host == "bookmarks" || host == "downloads" ||
-         host == "settings" || host == "profiles" || host == "performance";
+  for (const Page& page : kPages) {
+    if (host == page.velocity_host) return true;
+  }
+  return false;
 }
 
 bool VelocityToInternalURL(GURL* url) {
-  return SwapScheme(url, kVelocityScheme, kInternalScheme);
+  return Swap(url, kVelocityScheme, kInternalScheme, /*to_internal=*/true);
 }
 
 bool InternalToVelocityURL(GURL* url) {
-  return SwapScheme(url, kInternalScheme, kVelocityScheme);
+  return Swap(url, kInternalScheme, kVelocityScheme, /*to_internal=*/false);
 }
 
 GURL VelocityPageURL(std::string_view host) {
