@@ -59,6 +59,9 @@ class ProfileManager {
   // Loads (or returns) the profile in `dir`; null if it isn't listed.
   VelocityBrowserContext* GetOrLoad(std::string_view dir);
   VelocityBrowserContext* GetOrCreatePrivate(VelocityBrowserContext* parent);
+  // Some loaded regular profile (for browser-wide downloads that send no
+  // cookies, like filter lists); null if none is loaded yet.
+  VelocityBrowserContext* AnyLoadedProfile();
   // Null if `parent` has no private windows open.
   VelocityBrowserContext* GetPrivateIfExists(VelocityBrowserContext* parent);
 

@@ -6,6 +6,7 @@
 #include "base/path_service.h"
 #include "ui/base/resource/resource_bundle.h"
 #include "velocity/browser/velocity_content_browser_client.h"
+#include "velocity/renderer/velocity_content_renderer_client.h"
 #include "velocity/common/security_flags.h"
 #include "velocity/common/velocity_content_client.h"
 
@@ -45,6 +46,12 @@ content::ContentBrowserClient*
 VelocityMainDelegate::CreateContentBrowserClient() {
   browser_client_ = std::make_unique<VelocityContentBrowserClient>();
   return browser_client_.get();
+}
+
+content::ContentRendererClient*
+VelocityMainDelegate::CreateContentRendererClient() {
+  renderer_client_ = std::make_unique<VelocityContentRendererClient>();
+  return renderer_client_.get();
 }
 
 }  // namespace velocity

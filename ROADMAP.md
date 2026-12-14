@@ -93,7 +93,11 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - 79/79 tests pass · ⬜ no 3 s fallback timer for slow https (Chrome has one)
 - ✅ Third-party cookies blocked by default (network context CookieManagerParams; live toggle for the profile and its private windows) — user-confirmed 2026-12-14
   - ⬜ Not verified end to end with a cross-site test page
-- ⬜ Tracker blocking · cookie management page · DNS-over-HTTPS · fingerprinting defenses
+- ✅ Tracker blocking (Settings › Privacy, default on): EasyPrivacy domain rules (~47.6k) downloaded without cookies, refreshed every 4 days, kept in `<user data>/Tracker Lists` (0600, broken downloads rejected); indexed once into read-only shared memory sent to every renderer over a `velocity.mojom.TrackerFilter` interface; matched in-renderer by a URLLoaderThrottle (no extra IPC hop; no throttle at all when off); only third-party requests blocked; list exceptions honoured; toolbar shield toggles per site (page reloads), Settings lists allowed sites — user-confirmed 2026-12-14
+  - Hidden-session test: Google Analytics blocked, unrelated CDN script loaded; tests pass
+  - Fixed during testing: base::FastHash is salted per process in DCHECK builds → stable two-part PersistentHash
+  - ⬜ First pages of a brand-new profile load before the list arrives · ⬜ no per-page blocked count · ⬜ path/$domain= rules not supported
+- ⬜ Cookie management page · DNS-over-HTTPS · fingerprinting defenses
 
 ## Phase 5–8
 ⬜ Not started — see spec §11.

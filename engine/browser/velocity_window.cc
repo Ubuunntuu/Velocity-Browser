@@ -48,6 +48,9 @@
 #include "velocity/browser/history_tab_helper.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/profiles_bubble.h"
+#include "velocity/browser/privacy_bubble.h"
+#include "velocity/browser/tracker_blocker.h"
+#include "content/public/browser/reload_type.h"
 #include "velocity/browser/webui/profiles_ui.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "velocity/browser/velocity_bookmark_client.h"
@@ -558,6 +561,26 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak),
       icons::kSplitScreen, u"Split screen (Ctrl+\\)"));
+  shield_ = toolbar->AddChildView(style::MakeIconButton(
+      base::BindRepeating(
+          [](base::WeakPtr<VelocityWindow> w) {
+            if (!w || !w->active() || !w->privacy_toggle_.ShouldOpenOnClick())
+              return;
+            w->privacy_toggle_.Track(ShowPrivacyBubble(
+                w->shield_, w->browser_context_,
+                w->active()->GetLastCommittedURL(),
+                base::BindRepeating(
+                    [](base::WeakPtr<VelocityWindow> w) {
+                      if (!w || !w->active()) return;
+                      w->UpdateShield();
+                      // Takes effect on the next load of the page.
+                      w->active()->GetController().Reload(
+                          content::ReloadType::NORMAL, /*check_for_repost=*/true);
+                    },
+                    w)));
+          },
+          weak),
+      icons::kShield, u"Tracker blocking"));
   star_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
@@ -709,6 +732,7 @@ VelocityWindow::~VelocityWindow() {
   toolbar_ = nullptr;
   bookmark_bar_ = nullptr;
   star_ = nullptr;
+  shield_ = nullptr;
   downloads_button_ = nullptr;
   workspace_button_ = nullptr;
   avatar_ = nullptr;
@@ -1476,6 +1500,20 @@ void VelocityWindow::UpdateToolbar() {
   }
   delegate_->SetTitle(title.empty() ? app : title + u" — " + app);
   UpdateStar();
+  UpdateShield();
+}
+
+void VelocityWindow::UpdateShield() {
+  if (!shield_) return;
+  const GURL url = active() ? active()->GetLastCommittedURL() : GURL();
+  TrackerBlocker* blocker = TrackerBlocker::Get();
+  const bool on =
+      blocker && prefs()->GetBoolean(prefs::kBlockTrackers) &&
+      !(url.SchemeIsHTTPOrHTTPS() &&
+        blocker->IsAllowedOn(browser_context_, TrackerBlocker::SiteFor(url)));
+  style::SetButtonIcon(shield_, on ? icons::kShield : icons::kShieldOff);
+  shield_->SetTooltipText(on ? u"Trackers are blocked"
+                             : u"Trackers are allowed on this site");
 }
 
 void VelocityWindow::UpdateTabStrip() {

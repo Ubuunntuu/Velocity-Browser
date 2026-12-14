@@ -12,6 +12,7 @@ namespace wm { class WMState; }
 
 namespace velocity {
 class PerformanceController;
+class TrackerBlocker;
 class ProfileManager;
 
 class VelocityBrowserMainParts : public content::BrowserMainParts {
@@ -33,6 +34,7 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<os_crypt_async::OSCryptAsync> os_crypt_;
   std::unique_ptr<ProfileManager> profiles_;
   std::unique_ptr<PerformanceController> performance_;
+  std::unique_ptr<TrackerBlocker> trackers_;
 };
 }  // namespace velocity
 #endif

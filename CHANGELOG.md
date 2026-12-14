@@ -106,3 +106,8 @@
   page before any connection that can't be secured. Local and home-network
   addresses are left alone.
 - Third-party cookies are blocked by default (Settings › Privacy).
+- Tracker blocking (on by default): known tracking domains from the
+  EasyPrivacy list are blocked when loaded by other sites. A shield button in
+  the toolbar turns it off for one site; Settings › Privacy lists those sites.
+- scripts/check_shutdown.sh reports "inconclusive" instead of exiting
+  silently when the page closes before its first paint.

@@ -25,6 +25,10 @@
 #include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/performance_controller.h"
+#include "velocity/browser/tracker_blocker.h"
+#include "velocity/browser/velocity_browser_context.h"
+#include "content/public/browser/storage_partition.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "velocity/browser/webui/gpu_ui.h"
 #include "velocity/browser/webui/not_secure_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
@@ -87,6 +91,17 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
   performance_ = std::make_unique<PerformanceController>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
+  trackers_ = std::make_unique<TrackerBlocker>(
+      profile_dir, base::BindRepeating(
+                       []() -> scoped_refptr<network::SharedURLLoaderFactory> {
+                         ProfileManager* p = ProfileManager::Get();
+                         VelocityBrowserContext* ctx =
+                             p ? p->AnyLoadedProfile() : nullptr;
+                         // Prefs may still be loading for a runtime profile.
+                         if (!ctx || !ctx->prefs()) return nullptr;
+                         return ctx->GetDefaultStoragePartition()
+                             ->GetURLLoaderFactoryForBrowserProcess();
+                       }));
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
   // just restores the previous session (or opens a new tab).
@@ -135,6 +150,7 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   profiles_->FlushAllSessions();
   profiles_->set_shutting_down();  // closing windows now isn't "user closed"
   VelocityWindow::CloseAll();
+  trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one
   performance_.reset();
   views_delegate_.reset();

@@ -177,6 +177,10 @@ VelocityBrowserContext* ProfileManager::GetOrCreatePrivate(
   return slot.get();
 }
 
+VelocityBrowserContext* ProfileManager::AnyLoadedProfile() {
+  return loaded_.empty() ? nullptr : loaded_.begin()->second.get();
+}
+
 VelocityBrowserContext* ProfileManager::GetPrivateIfExists(
     VelocityBrowserContext* parent) {
   auto it = private_.find(parent->original());

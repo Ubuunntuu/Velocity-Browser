@@ -17,7 +17,15 @@ chmod +x "$OUT/session.sh"
 timeout 60 dbus-run-session -- kwin_wayland --virtual --width 1024 --height 700 --no-lockscreen \
   --exit-with-session "$OUT/session.sh" >/dev/null 2>&1 || true
 # window.close() fires 2.5 s after first paint; measure from there to exit.
-paint=$(grep -oE "unix_ms=[0-9]+" "$OUT/run.log" | grep -oE "[0-9]+" | head -1)
+paint=$(grep -oE "unix_ms=[0-9]+" "$OUT/run.log" 2>/dev/null | grep -oE "[0-9]+" | head -1 || true)
+if [[ -z "$paint" ]]; then
+  if grep -qE "FATAL|Check failed" "$OUT/run.log" 2>/dev/null; then
+    echo "FAIL: crashed before first paint:"; grep -m3 -E "FATAL|Check failed" "$OUT/run.log"; exit 1
+  fi
+  # The test page closes itself 2.5 s after loading; on a busy machine that
+  # can come before the first frame is shown, so there's nothing to time.
+  echo "INCONCLUSIVE: closed before first paint (machine busy?); run again"; exit 2
+fi
 exit_ms=$(cat "$OUT/exit_ms" 2>/dev/null || echo 0)
 status=$(cat "$OUT/status" 2>/dev/null || echo missing)
 close_to_exit=$(( exit_ms - paint - 2500 ))

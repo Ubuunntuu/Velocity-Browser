@@ -37,6 +37,20 @@ constexpr PathElement kSplitScreenPath[] = {
     13.0f, 2.5f, gfx::NEW_PATH, STROKE, 1.6f, MOVE_TO, 12.0f, 5.5f,
     LINE_TO, 12.0f, 18.5f};
 
+// Shield: flat top, sides curving down to a point. The "off" variant adds
+// a diagonal slash.
+#define VELOCITY_SHIELD_PATH                                                 \
+  MOVE_TO, 12.0f, 3.2f, LINE_TO, 19.0f, 5.8f, LINE_TO, 19.0f, 11.0f,         \
+      gfx::CUBIC_TO, 19.0f, 15.6f, 16.0f, 19.2f, 12.0f, 20.8f,               \
+      gfx::CUBIC_TO, 8.0f, 19.2f, 5.0f, 15.6f, 5.0f, 11.0f, LINE_TO, 5.0f,   \
+      5.8f, CLOSE
+constexpr PathElement kShieldPath[] = {CANVAS_DIMENSIONS, 24, STROKE, 1.6f,
+                                       VELOCITY_SHIELD_PATH};
+constexpr PathElement kShieldOffPath[] = {
+    CANVAS_DIMENSIONS, 24, STROKE, 1.6f, VELOCITY_SHIELD_PATH, gfx::NEW_PATH,
+    STROKE, 1.6f, MOVE_TO, 4.0f, 4.0f, LINE_TO, 20.0f, 20.0f};
+#undef VELOCITY_SHIELD_PATH
+
 // Four rounded squares (a 2x2 grid): one per "space".
 constexpr PathElement kWorkspacesPath[] = {
     CANVAS_DIMENSIONS, 24,
@@ -49,6 +63,8 @@ constexpr gfx::VectorIconRep kStarOutlineRep[] = {{kStarOutlinePath}};
 constexpr gfx::VectorIconRep kWorkspacesRep[] = {{kWorkspacesPath}};
 constexpr gfx::VectorIconRep kSplitScreenRep[] = {{kSplitScreenPath}};
 constexpr gfx::VectorIconRep kStarSolidRep[] = {{kStarSolidPath}};
+constexpr gfx::VectorIconRep kShieldRep[] = {{kShieldPath}};
+constexpr gfx::VectorIconRep kShieldOffRep[] = {{kShieldOffPath}};
 
 }  // namespace
 
@@ -62,6 +78,13 @@ const gfx::VectorIcon kStarSolid(kStarSolidRep,
 const gfx::VectorIcon kSplitScreen(kSplitScreenRep,
                                    std::size(kSplitScreenRep),
                                    "velocity_split_screen");
+
+const gfx::VectorIcon kShield(kShieldRep,
+                              std::size(kShieldRep),
+                              "velocity_shield");
+const gfx::VectorIcon kShieldOff(kShieldOffRep,
+                                 std::size(kShieldOffRep),
+                                 "velocity_shield_off");
 
 const gfx::VectorIcon kWorkspaces(kWorkspacesRep,
                                   std::size(kWorkspacesRep),

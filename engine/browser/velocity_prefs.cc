@@ -33,6 +33,8 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kShowBookmarksBar, true);
   registry->RegisterBooleanPref(kHttpsOnly, true);
   registry->RegisterBooleanPref(kBlockThirdPartyCookies, true);
+  registry->RegisterBooleanPref(kBlockTrackers, true);
+  registry->RegisterListPref(kTrackerAllowedSites);
   registry->RegisterStringPref(kPerformanceProfile, "auto");
   registry->RegisterIntegerPref(kFreezeAfterMinutes, 5);
   registry->RegisterIntegerPref(kSuspendAfterMinutes, 30);
@@ -57,7 +59,7 @@ GURL SearchURL(const SearchEngine& engine, std::string_view query) {
 std::optional<base::Value> ValidateSetting(std::string_view key,
                                            const base::Value& value) {
   if (key == kShowBookmarksBar || key == kHttpsOnly ||
-      key == kBlockThirdPartyCookies) {
+      key == kBlockThirdPartyCookies || key == kBlockTrackers) {
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
   }

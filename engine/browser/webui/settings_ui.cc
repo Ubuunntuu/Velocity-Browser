@@ -27,6 +27,7 @@
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/profile_manager.h"
+#include "velocity/browser/tracker_blocker.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "velocity/browser/velocity_window.h"
@@ -78,6 +79,10 @@ class SettingsHandler : public content::WebUIMessageHandler {
         "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
                                          base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "blockTrackersOn",
+        base::BindRepeating(&SettingsHandler::HandleBlockTrackersOn,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "openPage",
         base::BindRepeating(&SettingsHandler::HandleOpenPage,
                             base::Unretained(this)));
@@ -96,6 +101,21 @@ class SettingsHandler : public content::WebUIMessageHandler {
 
   // args: [callbackId]. Browser-initiated, so it doesn't rely on one
   // WebUI page being allowed to navigate to another.
+  // args: [callbackId, site] -> remaining allowed sites. Removing a site
+  // from the list is the only change the page can make (adding one needs
+  // the shield button in the browser UI).
+  void HandleBlockTrackersOn(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string() || !args[1].is_string())
+      return;
+    AllowJavascript();
+    if (TrackerBlocker* b = TrackerBlocker::Get())
+      b->SetAllowedOn(context(), args[1].GetString(), /*allowed=*/false);
+    ResolveJavascriptCallback(
+        args[0],
+        base::Value(
+            context()->prefs()->GetList(prefs::kTrackerAllowedSites).Clone()));
+  }
+
   // args: [callbackId, "performance"|"gpu"]; nothing else can be opened.
   void HandleOpenPage(const base::ListValue& args) {
     if (args.size() != 2 || !args[1].is_string()) return;
@@ -121,6 +141,9 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("https_only", p->GetBoolean(prefs::kHttpsOnly));
     d.Set("block_third_party_cookies",
           p->GetBoolean(prefs::kBlockThirdPartyCookies));
+    d.Set("block_trackers", p->GetBoolean(prefs::kBlockTrackers));
+    d.Set("tracker_allowed_sites",
+          p->GetList(prefs::kTrackerAllowedSites).Clone());
     d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));
     d.Set("freeze_after_minutes", p->GetInteger(prefs::kFreezeAfterMinutes));
     d.Set("performance_profile", p->GetString(prefs::kPerformanceProfile));
@@ -147,6 +170,9 @@ class SettingsHandler : public content::WebUIMessageHandler {
       context()->prefs()->CommitPendingWrite();  // rare; written in background
       // Profile changes apply now (energy-saving signal to page processes).
       if (auto* perf = PerformanceController::Get()) perf->Refresh();
+      if (pref == prefs::kBlockTrackers) {
+        if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
+      }
       if (pref == prefs::kBlockThirdPartyCookies) {
         // Live, for this profile and its private windows (which share
         // settings); new network contexts read the setting themselves.

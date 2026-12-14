@@ -1,0 +1,16 @@
+// Browser -> page process: what to block. Exposed by every renderer
+// (ContentRendererClient::ExposeInterfacesToBrowser); only the browser can
+// bind it.
+module velocity.mojom;
+
+import "mojo/public/mojom/base/shared_memory.mojom";
+
+interface TrackerFilter {
+  // The tracker index (velocity/common/tracker_index.h), read-only. Null
+  // = no list yet (nothing is blocked).
+  SetList(mojo_base.mojom.ReadOnlySharedMemoryRegion? index);
+
+  // Blocking on/off for this process's profile, and the sites (registrable
+  // domains of the top-level page) where the user allowed trackers.
+  SetPolicy(bool enabled, array<string> allowed_sites);
+};

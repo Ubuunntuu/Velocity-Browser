@@ -93,6 +93,14 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     <label class="toggle"><input type="checkbox" id="block_third_party_cookies">
       <span>Block third-party cookies<small>Stops sites from tracking you
         across other sites. A few embedded logins or widgets may stop working</small></span></label>
+    <label class="toggle"><input type="checkbox" id="block_trackers">
+      <span>Block trackers<small>Stops known tracking scripts and pixels
+        from other companies (EasyPrivacy list). Turn it off for a single
+        site with the shield button in the toolbar</small></span></label>
+    <div id="tracker-sites-box" hidden>
+      <div class="sub">Trackers allowed on</div>
+      <div id="tracker-sites" class="choices"></div>
+    </div>
   </section>
 
   <section>
@@ -145,6 +153,9 @@ label small { display: block; color: #8a8fa0; font-size: 12px; margin-top: 1px; 
 .choices.inline { flex-direction: row; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .sub { color: #8a8fa0; font-size: 12px; margin: 10px 8px 0; }
 #custom { margin: 0 0 0 26px; }
+.site { display: flex; align-items: center; padding: 4px 8px; }
+.site span { flex: 1; }
+.site button { margin: 0; padding: 3px 12px; font-size: 12px; }
 .kbd { margin-left: auto; color: #8a8fa0; font-size: 12px; }
 button .kbd { margin-left: 8px; }
 .row { display: flex; align-items: center; gap: 12px; margin: 8px 8px 4px; }
@@ -190,6 +201,24 @@ function radioGroup(name, value, numeric = false, onChange = null) {
   }
 }
 
+function renderTrackerSites(sites) {
+  const box = document.getElementById('tracker-sites-box');
+  box.hidden = !sites.length;
+  document.getElementById('tracker-sites').replaceChildren(...sites.map((site) => {
+    const row = document.createElement('div');
+    row.className = 'site';
+    const name = document.createElement('span');
+    name.textContent = site;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Block again';
+    remove.addEventListener('click', async () =>
+        renderTrackerSites(await send('blockTrackersOn', site)));
+    row.append(name, remove);
+    return row;
+  }));
+}
+
 async function init() {
   const s = await send('get');
 
@@ -214,7 +243,8 @@ async function init() {
   radioGroup('freeze_after_minutes', s.freeze_after_minutes, true);
   radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
 
-  for (const key of ['https_only', 'block_third_party_cookies']) {
+  renderTrackerSites(s.tracker_allowed_sites);
+  for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers']) {
     const box = document.getElementById(key);
     box.checked = s[key];
     box.addEventListener('change', () => send('set', key, box.checked));

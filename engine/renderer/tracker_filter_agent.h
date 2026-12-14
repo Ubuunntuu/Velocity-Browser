@@ -1,0 +1,35 @@
+#ifndef VELOCITY_RENDERER_TRACKER_FILTER_AGENT_H_
+#define VELOCITY_RENDERER_TRACKER_FILTER_AGENT_H_
+
+#include <memory>
+
+#include "mojo/public/cpp/bindings/pending_receiver.h"
+#include "third_party/blink/public/platform/url_loader_throttle_provider.h"
+#include "velocity/common/tracker_filter.mojom.h"
+
+class GURL;
+namespace net {
+class SiteForCookies;
+}
+
+// Page-process side of tracker blocking. The browser sends the list and
+// policy (TrackerFilter mojom); every subresource request of this process
+// is checked here, in-process, before it reaches the network.
+namespace velocity {
+
+// Binds the browser's TrackerFilter connection (one per process).
+void BindTrackerFilter(mojo::PendingReceiver<mojom::TrackerFilter> receiver);
+
+// Whether a request to `url` from a page whose top-level site is
+// `site_for_cookies` (falling back to `initiator` inside cross-site frames)
+// should be blocked. Thread-safe (workers call it too).
+bool ShouldBlockTrackerRequest(const GURL& url,
+                               const net::SiteForCookies& site_for_cookies,
+                               const GURL& initiator);
+
+std::unique_ptr<blink::URLLoaderThrottleProvider>
+CreateTrackerThrottleProvider();
+
+}  // namespace velocity
+
+#endif  // VELOCITY_RENDERER_TRACKER_FILTER_AGENT_H_

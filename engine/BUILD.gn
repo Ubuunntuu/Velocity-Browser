@@ -2,6 +2,13 @@
 import("//build/config/features.gni")
 import("//testing/test.gni")
 import("//tools/grit/repack.gni")
+import("//mojo/public/tools/bindings/mojom.gni")
+
+# Browser <-> page process interfaces.
+mojom("mojom") {
+  sources = [ "common/tracker_filter.mojom" ]
+  public_deps = [ "//mojo/public/mojom/base" ]
+}
 
 source_set("velocity_lib") {
   sources = [
@@ -49,6 +56,10 @@ source_set("velocity_lib") {
     "browser/ui_style.h",
     "browser/velocity_bookmark_client.cc",
     "browser/velocity_bookmark_client.h",
+    "browser/privacy_bubble.cc",
+    "browser/privacy_bubble.h",
+    "browser/tracker_blocker.cc",
+    "browser/tracker_blocker.h",
     "browser/velocity_browser_context.cc",
     "browser/velocity_download_manager_delegate.cc",
     "browser/velocity_download_manager_delegate.h",
@@ -95,11 +106,21 @@ source_set("velocity_lib") {
     "common/security_flags.h",
     "common/velocity_content_client.cc",
     "common/velocity_content_client.h",
+    "common/tracker_index.cc",
+    "common/tracker_index.h",
     "common/velocity_urls.cc",
+    "renderer/tracker_filter_agent.cc",
+    "renderer/tracker_filter_agent.h",
+    "renderer/velocity_content_renderer_client.cc",
+    "renderer/velocity_content_renderer_client.h",
     "common/velocity_urls.h",
   ]
   deps = [
+    ":mojom",
     "//base",
+    "//services/network/public/cpp",
+    "//third_party/blink/public:blink_headers",
+    "//third_party/blink/public/common",
     "//base:i18n",
     "//components/bookmarks/browser",
     "//components/bookmarks/common",
@@ -167,6 +188,7 @@ test("velocity_unittests") {
     "browser/tab_suspension_unittest.cc",
     "browser/velocity_prefs_unittest.cc",
     "common/security_flags_unittest.cc",
+    "common/tracker_index_unittest.cc",
     "common/velocity_urls_unittest.cc",
     "test/run_all_unittests.cc",
   ]

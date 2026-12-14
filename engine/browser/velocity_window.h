@@ -228,6 +228,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   SessionStore* session_store();
   void ToggleBookmarkForActiveTab();  // star / Ctrl+D
   void UpdateStar();
+  void UpdateShield();  // tracker blocking state for the active page
   void UpdateDownloadsButton();
   void ShowDownloadsBubble();
   bookmarks::BookmarkModel* bookmark_model();
@@ -266,6 +267,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   raw_ptr<views::View> toolbar_ = nullptr;
   raw_ptr<BookmarkBarView> bookmark_bar_ = nullptr;
   raw_ptr<views::ImageButton> star_ = nullptr;
+  raw_ptr<views::ImageButton> shield_ = nullptr;
   raw_ptr<views::ImageButton> downloads_button_ = nullptr;
   raw_ptr<views::LabelButton> avatar_ = nullptr;
   raw_ptr<views::ImageButton> workspace_button_ = nullptr;
@@ -274,6 +276,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::set<raw_ptr<download::DownloadItem>> observed_downloads_;
   // Toolbar drop-downs: a second click on the button closes them.
   BubbleToggle downloads_toggle_;
+  BubbleToggle privacy_toggle_;
   BubbleToggle workspaces_toggle_;
   BubbleToggle profiles_toggle_;
   // Downloads for which the "Keep or discard?" bubble was already shown.

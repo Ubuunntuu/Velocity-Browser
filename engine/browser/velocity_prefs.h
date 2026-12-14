@@ -23,6 +23,10 @@ inline constexpr char kShowBookmarksBar[] = "velocity.show_bookmarks_bar";
 inline constexpr char kHttpsOnly[] = "velocity.https_only";
 inline constexpr char kBlockThirdPartyCookies[] =
     "velocity.block_third_party_cookies";
+inline constexpr char kBlockTrackers[] = "velocity.block_trackers";
+// Sites (registrable domains) where the user turned tracker blocking off.
+// Changed only through TrackerBlocker::SetAllowedOn, never from pages.
+inline constexpr char kTrackerAllowedSites[] = "velocity.tracker_allowed_sites";
 // "auto"|"balanced"|"maximum"|"gaming"|"battery"|"custom" (performance_profile.h)
 inline constexpr char kPerformanceProfile[] = "velocity.performance_profile";
 // Custom profile: freeze / suspend tabs not shown for this many minutes;
