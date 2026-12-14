@@ -108,6 +108,86 @@ TEST(SessionStore, SeveralWorkspacesRoundTrip) {
             parsed->windows[0].workspaces[1].tabs[0].navigations[0].title());
 }
 
+TEST(SessionStore, WindowSizeSplitAndClosedTabsRoundTrip) {
+  SessionState state = TwoTabs();
+  WindowState& w = state.windows[0];
+  w.width = 1600;
+  w.height = 900;
+  w.maximized = true;
+  w.split_ratio_permille = 650;
+  w.workspaces[0].split_left = 0;
+  w.workspaces[0].split_right = 1;
+  TabState closed;
+  closed.navigations = {Nav(0, "https://example.org/", u"Example")};
+  w.closed = {{closed, 3}};
+  std::optional<SessionState> parsed = ParseSession(SerializeSession(state));
+  ASSERT_TRUE(parsed);
+  const WindowState& p = parsed->windows[0];
+  EXPECT_EQ(1600, p.width);
+  EXPECT_EQ(900, p.height);
+  EXPECT_TRUE(p.maximized);
+  EXPECT_EQ(650, p.split_ratio_permille);
+  EXPECT_EQ(0, p.workspaces[0].split_left);
+  EXPECT_EQ(1, p.workspaces[0].split_right);
+  ASSERT_EQ(1u, p.closed.size());
+  EXPECT_EQ(3, p.closed[0].index);
+  EXPECT_EQ(u"Example", p.closed[0].tab.navigations[0].title());
+}
+
+TEST(SessionStore, BadWindowValuesFallBackToDefaults) {
+  SessionState state = TwoTabs();
+  WindowState& w = state.windows[0];
+  w.width = 99999;  // absurd size -> default
+  w.height = 10;
+  w.split_ratio_permille = 5000;  // -> clamped
+  w.workspaces[0].split_left = 1;  // right before left -> no split
+  w.workspaces[0].split_right = 0;
+  std::optional<SessionState> parsed = ParseSession(SerializeSession(state));
+  ASSERT_TRUE(parsed);
+  const WindowState& p = parsed->windows[0];
+  EXPECT_EQ(0, p.width);
+  EXPECT_EQ(0, p.height);
+  EXPECT_EQ(800, p.split_ratio_permille);
+  EXPECT_EQ(-1, p.workspaces[0].split_left);
+  EXPECT_EQ(-1, p.workspaces[0].split_right);
+}
+
+TEST(SessionStore, KeepsOnlyNewestClosedTabs) {
+  SessionState state = TwoTabs();
+  TabState t;
+  t.navigations = {Nav(0, "https://example.org/", u"x")};
+  for (int i = 0; i < 40; ++i) state.windows[0].closed.push_back({t, i});
+  std::optional<SessionState> parsed = ParseSession(SerializeSession(state));
+  ASSERT_TRUE(parsed);
+  ASSERT_EQ(kMaxClosedTabs, parsed->windows[0].closed.size());
+  EXPECT_EQ(39, parsed->windows[0].closed.back().index);  // newest kept
+}
+
+TEST(SessionStore, Version2FilesLoadWithDefaults) {
+  // As written before format 3: one window, one workspace, one tab.
+  base::Pickle pickle;
+  pickle.WriteUInt32(0x56534553);
+  pickle.WriteInt(2);  // version 2
+  pickle.WriteInt(1);  // one window
+  pickle.WriteInt(0);  // current workspace
+  pickle.WriteInt(1);  // one workspace
+  pickle.WriteString("Work");
+  pickle.WriteInt(1);  // color
+  pickle.WriteInt(0);  // active tab
+  pickle.WriteInt(1);  // one tab
+  pickle.WriteInt(0);  // current navigation
+  pickle.WriteInt(1);  // one navigation
+  Nav(0, "https://example.org/", u"Example").WriteToPickle(256 * 1024, &pickle);
+  std::string data(reinterpret_cast<const char*>(pickle.data()), pickle.size());
+  std::optional<SessionState> parsed = ParseSession(data);
+  ASSERT_TRUE(parsed);
+  const WindowState& w = parsed->windows[0];
+  EXPECT_EQ("Work", w.workspaces[0].name);
+  EXPECT_EQ(0, w.width);  // default size
+  EXPECT_EQ(-1, w.workspaces[0].split_left);
+  EXPECT_TRUE(w.closed.empty());
+}
+
 TEST(SessionStore, OldFilesLoadAsOneWorkspace) {
   // A version 1 file, as written before workspaces existed.
   base::Pickle pickle;

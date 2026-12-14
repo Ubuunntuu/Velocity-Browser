@@ -44,7 +44,8 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - ⬜ Download list not persisted across restarts · no multiple-automatic-download limiter · blank tab left open after a download-only navigation · undecided dangerous .crdownload left on quit
 - ✅ Session recovery: tabs + back/forward history (components/sessions) saved continuously (≤1 write/s, atomic, background) to `<profile>/Session` (0600); restored after restart or crash; only the active tab loads, others on first show; Ctrl+Shift+T reopens closed tabs (25 per window) — user-confirmed 2026-12-13
   - Verified with kill -9 in a hidden session (history restored, background tab not fetched); parser rejects truncated/garbage files; 29/29 tests pass
-  - ⬜ Window size/position not saved · closed-tab list not persisted across restarts
+  - ✅ Session format v3: window size + maximized state, split pairs and divider position, last 25 closed tabs per window (Ctrl+Shift+T after restart); v1/v2 files still load; bad values fall back to defaults — user-confirmed 2026-12-14 (position not saved: Wayland compositors place windows)
+  - ⬜ Clearing history doesn't yet clear saved closed tabs
 - ✅ Settings: //components/prefs per profile (`<profile>/Preferences`), velocity://settings (gear button): search engine, startup, website appearance (prefers-color-scheme), bookmarks bar, clear browsing data; writes only through a key/value whitelist — user-confirmed 2026-12-13
 - ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
 - ⬜ More settings (see list in the Phase 3–8 sections as features land)
@@ -54,7 +55,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Graceful shutdown on SIGTERM/SIGINT/SIGHUP (content has no handler: logout/kill killed VELOCITY instantly and could lose ~10 s of settings/history); windows close normally, then everything saves · workspaces · split screen
 - ✅ Split screen: Ctrl+\ / toolbar button pairs the active tab with its neighbour; draggable divider (20–80%, double-click resets); clicking a half makes it active (outline + toolbar follow); paired tabs tinted; pair kept while visiting other tabs — user-confirmed 2026-12-13
   - Tab drag-and-drop (Chrome-style): dragged tab floats with the pointer (+ slides ahead); drop on a tab's middle = split (pair drawn as one tab-sized unit), on an edge = reorder; pull out of the strip = new window that follows the pointer (Wayland xdg_toplevel_drag via Widget::RunMoveLoop); dragging a window's only tab moves the window; dropping onto another window's strip combines them (same profile only) — user-confirmed 2026-12-13
-  - ⬜ Split pair not restored after restart
+  - ✅ Split pair restored after restart (session v3)
 - ✅ Workspaces: named, colored groups of tabs per window (own tabs, active tab and split); toolbar icon tinted with the current workspace's color opens a menu (switch, rename, delete with confirm, new); Ctrl+Alt+←/→ and Ctrl+Alt+N; saved in the session (format v2, v1 files load as one workspace) — user-confirmed 2026-12-13
   - ✅ Inactive workspaces' tabs are suspended like other idle tabs (Phase 3)
 

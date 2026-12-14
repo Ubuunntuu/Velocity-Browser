@@ -140,6 +140,7 @@ class PageArea : public views::View {
     divider_ = divider;
     right_ = right;
   }
+  float ratio() const { return ratio_; }
   void SetRatio(float ratio) {
     ratio_ = ratio;
     InvalidateLayout();
@@ -241,6 +242,10 @@ VelocityWindow* VelocityWindow::Create(
       views::Widget::InitParams::TYPE_WINDOW);
   params.delegate = self->delegate_.get();
   params.bounds = gfx::Rect(0, 0, 1280, 800);
+  if (restore && restore->width > 0 && restore->height > 0)
+    params.bounds.set_size(gfx::Size(restore->width, restore->height));
+  if (restore && restore->maximized)
+    params.show_state = ui::mojom::WindowShowState::kMaximized;
   params.wm_class_name = "velocity";
   params.wm_class_class = "Velocity";
   self->widget_->Init(std::move(params));
@@ -268,6 +273,13 @@ VelocityWindow* VelocityWindow::Create(
       ws.tabs = std::move(self->tabs_);
       self->tabs_.clear();
       ws.active = static_cast<size_t>(std::max(saved.active, 0));
+      // Indices were validated by ParseSession (two distinct existing tabs).
+      if (saved.split_left >= 0 &&
+          static_cast<size_t>(saved.split_right) < ws.tabs.size()) {
+        ws.split = {
+            reinterpret_cast<uintptr_t>(ws.tabs[saved.split_left].get()),
+            reinterpret_cast<uintptr_t>(ws.tabs[saved.split_right].get())};
+      }
       self->workspaces_.push_back(std::move(ws));
     }
     self->restoring_ = false;
@@ -276,6 +288,13 @@ VelocityWindow* VelocityWindow::Create(
     Workspace& current = self->workspaces_[self->current_ws_];
     self->tabs_ = std::move(current.tabs);
     current.tabs.clear();
+    self->split_ = current.split;
+    static_cast<PageArea*>(self->page_area_.get())
+        ->SetRatio(restore->split_ratio_permille / 1000.0f);
+    for (const ClosedTabState& closed : restore->closed) {
+      self->closed_tabs_.push_back(
+          {closed.tab, static_cast<size_t>(std::max(closed.index, 0))});
+    }
   }
   if (adopted) {  // a tab dragged out of another window: moved, not reloaded
     self->AddTab(std::move(adopted), self->tabs_.size(), /*foreground=*/true);
@@ -378,9 +397,27 @@ SessionState VelocityWindow::CaptureSession(content::BrowserContext* ctx) {
       for (const auto& tab : tabs) saved.tabs.push_back(CaptureTab(tab.get()));
       saved.active =
           static_cast<int>(current ? window->active_index_ : ws.active);
+      if (const auto& split = current ? window->split_ : ws.split) {
+        for (size_t t = 0; t < tabs.size(); ++t) {
+          const auto id = reinterpret_cast<uintptr_t>(tabs[t].get());
+          if (id == split->first) saved.split_left = static_cast<int>(t);
+          if (id == split->second) saved.split_right = static_cast<int>(t);
+        }
+        if (saved.split_left < 0 || saved.split_right < 0)
+          saved.split_left = saved.split_right = -1;
+      }
       w.workspaces.push_back(std::move(saved));
     }
     w.current = static_cast<int>(window->current_ws_);
+    w.maximized = window->widget_->IsMaximized();
+    const gfx::Size size = window->widget_->GetRestoredBounds().size();
+    w.width = size.width();
+    w.height = size.height();
+    w.split_ratio_permille = static_cast<int>(
+        static_cast<PageArea*>(window->page_area_.get())->ratio() * 1000);
+    for (const ClosedTab& closed : window->closed_tabs_) {
+      w.closed.push_back({closed.state, static_cast<int>(closed.index)});
+    }
     state.windows.push_back(std::move(w));
   }
   return state;
@@ -749,7 +786,6 @@ void VelocityWindow::CloseTab(size_t index) {
   TabState closed = CaptureTab(tabs_[index].get());
   if (!closed.navigations.empty()) {
     closed_tabs_.push_back({std::move(closed), index});
-    constexpr size_t kMaxClosedTabs = 25;
     if (closed_tabs_.size() > kMaxClosedTabs)
       closed_tabs_.erase(closed_tabs_.begin());
   }
@@ -987,7 +1023,7 @@ void VelocityWindow::DeleteWorkspace(size_t index) {
     if (!closed.navigations.empty())
       closed_tabs_.push_back({std::move(closed), tabs_.size()});
   }
-  while (closed_tabs_.size() > 25) closed_tabs_.erase(closed_tabs_.begin());
+  while (closed_tabs_.size() > kMaxClosedTabs) closed_tabs_.erase(closed_tabs_.begin());
   workspaces_.erase(workspaces_.begin() + index);
   if (index < current_ws_) --current_ws_;
   UpdateWorkspaceUI();
@@ -1379,6 +1415,7 @@ void VelocityWindow::OnDividerDragged(int x) {
   if (page_area_->width() <= 0) return;
   static_cast<PageArea*>(page_area_.get())
       ->SetRatio(ClampSplitRatio(static_cast<float>(x) / page_area_->width()));
+  if (auto* store = session_store()) store->MarkDirty();  // batched, ≤1/s
 }
 
 void VelocityWindow::FocusOmnibox() {

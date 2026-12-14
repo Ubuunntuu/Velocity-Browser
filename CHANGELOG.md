@@ -97,3 +97,6 @@
   profile suspend idle tabs sooner.
 - velocity://gpu: graphics diagnostics (GPU, driver, accelerated features,
   video codecs, problems explained in plain words, copyable report).
+- Restarts now bring back window size and maximized state, split-screen
+  pairs and divider position, and recently closed tabs (session format v3;
+  older session files still load).

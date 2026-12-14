@@ -19,7 +19,7 @@ namespace velocity {
 namespace {
 
 constexpr uint32_t kMagic = 0x56534553;  // "VSES"
-constexpr int kVersion = 2;  // 2: workspaces
+constexpr int kVersion = 3;  // 2: workspaces; 3: size, splits, closed tabs
 // Per-navigation cap on serialized page state (scroll/form state).
 constexpr int kMaxNavigationBytes = 256 * 1024;
 constexpr char kFileName[] = "Session";
@@ -78,7 +78,24 @@ std::string SerializeSession(const SessionState& state) {
       pickle.WriteInt(ws.color);
       pickle.WriteInt(ws.active);
       WriteTabs(ws.tabs, pickle);
+      pickle.WriteInt(ws.split_left);
+      pickle.WriteInt(ws.split_right);
     }
+    pickle.WriteInt(window.width);
+    pickle.WriteInt(window.height);
+    pickle.WriteBool(window.maximized);
+    pickle.WriteInt(window.split_ratio_permille);
+    // Newest kMaxClosedTabs only.
+    const size_t skip = window.closed.size() > kMaxClosedTabs
+                            ? window.closed.size() - kMaxClosedTabs
+                            : 0;
+    std::vector<TabState> closed_tabs;
+    pickle.WriteInt(static_cast<int>(window.closed.size() - skip));
+    for (size_t i = skip; i < window.closed.size(); ++i) {
+      pickle.WriteInt(window.closed[i].index);
+      closed_tabs.push_back(window.closed[i].tab);
+    }
+    WriteTabs(closed_tabs, pickle);
   }
   return std::string(reinterpret_cast<const char*>(pickle.data()),
                      pickle.size());
@@ -91,7 +108,7 @@ std::optional<SessionState> ParseSession(std::string_view data) {
   uint32_t magic;
   int version, window_count;
   if (!it.ReadUInt32(&magic) || magic != kMagic || !it.ReadInt(&version) ||
-      (version != 1 && version != 2) || !it.ReadInt(&window_count) ||
+      version < 1 || version > kVersion || !it.ReadInt(&window_count) ||
       window_count < 0 || static_cast<size_t>(window_count) > kMaxWindows) {
     return std::nullopt;
   }
@@ -119,14 +136,54 @@ std::optional<SessionState> ParseSession(std::string_view data) {
             !ReadTabs(it, ws.tabs)) {
           return std::nullopt;
         }
+        if (version >= 3 &&
+            (!it.ReadInt(&ws.split_left) || !it.ReadInt(&ws.split_right))) {
+          return std::nullopt;
+        }
         window.workspaces.push_back(std::move(ws));
       }
+      if (version >= 3) {
+        int closed_count;
+        std::vector<int> indices;
+        std::vector<TabState> closed_tabs;
+        if (!it.ReadInt(&window.width) || !it.ReadInt(&window.height) ||
+            !it.ReadBool(&window.maximized) ||
+            !it.ReadInt(&window.split_ratio_permille) ||
+            !it.ReadInt(&closed_count) || closed_count < 0 ||
+            static_cast<size_t>(closed_count) > kMaxClosedTabs) {
+          return std::nullopt;
+        }
+        for (int i = 0; i < closed_count; ++i) {
+          int index;
+          if (!it.ReadInt(&index)) return std::nullopt;
+          indices.push_back(index);
+        }
+        if (!ReadTabs(it, closed_tabs) ||
+            closed_tabs.size() != indices.size()) {
+          return std::nullopt;
+        }
+        for (size_t i = 0; i < indices.size(); ++i) {
+          if (closed_tabs[i].navigations.empty()) continue;
+          window.closed.push_back(
+              {std::move(closed_tabs[i]), std::max(indices[i], 0)});
+        }
+      }
     }
+    // Sizes outside sane bounds mean "default"; ratio as the divider allows.
+    if (window.width < kMinWindowSize || window.width > kMaxWindowSize ||
+        window.height < kMinWindowSize || window.height > kMaxWindowSize) {
+      window.width = window.height = 0;
+    }
+    window.split_ratio_permille =
+        std::clamp(window.split_ratio_permille, 200, 800);
     for (auto& ws : window.workspaces) {
-      ws.active = ws.tabs.empty()
-                      ? 0
-                      : std::clamp(ws.active, 0,
-                                   static_cast<int>(ws.tabs.size()) - 1);
+      const int n = static_cast<int>(ws.tabs.size());
+      ws.active = n == 0 ? 0 : std::clamp(ws.active, 0, n - 1);
+      // A pair must be two different existing tabs, left before right.
+      if (ws.split_left < 0 || ws.split_right < 0 || ws.split_left >= n ||
+          ws.split_right >= n || ws.split_left >= ws.split_right) {
+        ws.split_left = ws.split_right = -1;
+      }
     }
     if (window.workspaces.empty()) continue;
     bool any_tabs = false;

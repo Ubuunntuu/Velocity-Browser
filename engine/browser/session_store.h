@@ -31,11 +31,27 @@ struct WorkspaceState {
   int color = 0;
   std::vector<TabState> tabs;
   int active = 0;  // index into `tabs`
+  // Split-screen pair as tab indices (left, right); -1 = no split.
+  int split_left = -1;
+  int split_right = -1;
+};
+
+// A recently closed tab (Ctrl+Shift+T) and where it was.
+struct ClosedTabState {
+  TabState tab;
+  int index = 0;
 };
 
 struct WindowState {
   std::vector<WorkspaceState> workspaces;  // at least one
   int current = 0;                         // index into `workspaces`
+  // Size when not maximized (0 = default). Wayland doesn't let apps choose
+  // where a window goes, so position isn't saved.
+  int width = 0;
+  int height = 0;
+  bool maximized = false;
+  int split_ratio_permille = 500;       // left half's share of the width
+  std::vector<ClosedTabState> closed;   // oldest first
 };
 
 struct SessionState {
@@ -49,9 +65,14 @@ inline constexpr size_t kMaxTabsPerWindow = 500;
 inline constexpr size_t kMaxWindows = 32;
 inline constexpr size_t kMaxWorkspacesPerWindow = 64;
 inline constexpr size_t kMaxWorkspaceNameBytes = 160;
+inline constexpr size_t kMaxClosedTabs = 25;
+inline constexpr int kMinWindowSize = 400;
+inline constexpr int kMaxWindowSize = 16384;
 
 // Binary format: magic, version, then windows/workspaces/tabs/navigations
-// (base::Pickle). Version 1 files (no workspaces) load as one workspace.
+// (base::Pickle). Version 1 files (no workspaces) load as one workspace;
+// version 2 files (no window size, split pairs or closed tabs) load without
+// them.
 std::string SerializeSession(const SessionState& state);
 // Returns nullopt for anything malformed; indices are clamped into range.
 std::optional<SessionState> ParseSession(std::string_view data);
