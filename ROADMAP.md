@@ -45,7 +45,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Session recovery: tabs + back/forward history (components/sessions) saved continuously (≤1 write/s, atomic, background) to `<profile>/Session` (0600); restored after restart or crash; only the active tab loads, others on first show; Ctrl+Shift+T reopens closed tabs (25 per window) — user-confirmed 2026-12-13
   - Verified with kill -9 in a hidden session (history restored, background tab not fetched); parser rejects truncated/garbage files; 29/29 tests pass
   - ✅ Session format v3: window size + maximized state, split pairs and divider position, last 25 closed tabs per window (Ctrl+Shift+T after restart); v1/v2 files still load; bad values fall back to defaults — user-confirmed 2026-12-14 (position not saved: Wayland compositors place windows)
-  - ⬜ Clearing history doesn't yet clear saved closed tabs
+  - ✅ Clearing history also forgets closed tabs with pages in the cleared range (unknown timestamps always cleared) and rewrites the session file at once — user-confirmed 2026-12-14
 - ✅ Settings: //components/prefs per profile (`<profile>/Preferences`), velocity://settings (gear button): search engine, startup, website appearance (prefers-color-scheme), bookmarks bar, clear browsing data; writes only through a key/value whitelist — user-confirmed 2026-12-13
 - ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
 - ⬜ More settings (see list in the Phase 3–8 sections as features land)

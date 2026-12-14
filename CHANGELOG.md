@@ -100,3 +100,5 @@
 - Restarts now bring back window size and maximized state, split-screen
   pairs and divider position, and recently closed tabs (session format v3;
   older session files still load).
+- Clearing browsing history now also forgets recently closed tabs from that
+  time range, so Ctrl+Shift+T can't bring them back.

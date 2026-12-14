@@ -26,6 +26,7 @@
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
+#include "velocity/browser/velocity_window.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/settings_resources.h"
 
@@ -172,6 +173,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
     std::string callback_id = args[0].GetString();
 
     if (history) {
+      // Saved Ctrl+Shift+T tabs are history too.
+      VelocityWindow::ForgetClosedTabsSince(context(), *begin);
       if (history::HistoryService* h = context()->history_service()) {
         h->ExpireHistoryBetween(/*restrict_urls=*/{}, std::nullopt, *begin,
                                 base::Time(), /*user_initiated=*/true,

@@ -382,6 +382,22 @@ bool VelocityWindow::HasWindowFor(content::BrowserContext* ctx) {
 }
 
 // static
+void VelocityWindow::ForgetClosedTabsSince(content::BrowserContext* ctx,
+                                           base::Time begin) {
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ != ctx) continue;
+    std::erase_if(window->closed_tabs_, [&](const ClosedTab& closed) {
+      return TabVisitedSince(closed.state, begin);
+    });
+  }
+  // Rewrite the session file now, not on the next tab change.
+  if (auto* store =
+          static_cast<VelocityBrowserContext*>(ctx)->session_store()) {
+    store->MarkDirty();
+  }
+}
+
+// static
 SessionState VelocityWindow::CaptureSession(content::BrowserContext* ctx) {
   SessionState state;
   for (VelocityWindow* window : Windows()) {

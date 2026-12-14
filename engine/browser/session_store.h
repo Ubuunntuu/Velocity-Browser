@@ -77,6 +77,11 @@ std::string SerializeSession(const SessionState& state);
 // Returns nullopt for anything malformed; indices are clamped into range.
 std::optional<SessionState> ParseSession(std::string_view data);
 
+// True if any page in the tab's history was visited at or after `begin`
+// (base::Time() = all time) or has no timestamp: clearing history for that
+// range must also forget the tab.
+bool TabVisitedSince(const TabState& tab, base::Time begin);
+
 // Snapshot one tab's back/forward history (at most kMaxNavigationsPerTab
 // entries around the current one). A tab that never navigated gives an
 // empty TabState (restored as a new tab).

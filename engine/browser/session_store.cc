@@ -196,6 +196,14 @@ std::optional<SessionState> ParseSession(std::string_view data) {
   return state;
 }
 
+bool TabVisitedSince(const TabState& tab, base::Time begin) {
+  if (begin.is_null()) return true;
+  for (const auto& nav : tab.navigations) {
+    if (nav.timestamp().is_null() || nav.timestamp() >= begin) return true;
+  }
+  return false;
+}
+
 TabState CaptureTab(content::WebContents* contents) {
   TabState tab;
   content::NavigationController& controller = contents->GetController();

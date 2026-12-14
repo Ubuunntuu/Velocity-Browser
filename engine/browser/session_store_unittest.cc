@@ -188,6 +188,20 @@ TEST(SessionStore, Version2FilesLoadWithDefaults) {
   EXPECT_TRUE(w.closed.empty());
 }
 
+TEST(SessionStore, TabVisitedSince) {
+  const base::Time now = base::Time::Now();
+  TabState tab;
+  tab.navigations = {Nav(0, "https://a.example/", u"a"),
+                     Nav(1, "https://b.example/", u"b")};
+  tab.navigations[0].set_timestamp(now - base::Days(3));
+  tab.navigations[1].set_timestamp(now - base::Days(2));
+  EXPECT_TRUE(TabVisitedSince(tab, base::Time()));            // all time
+  EXPECT_TRUE(TabVisitedSince(tab, now - base::Days(7)));     // last week
+  EXPECT_FALSE(TabVisitedSince(tab, now - base::Hours(1)));   // last hour
+  tab.navigations[1].set_timestamp(base::Time());             // unknown time
+  EXPECT_TRUE(TabVisitedSince(tab, now - base::Hours(1)));    // err on clearing
+}
+
 TEST(SessionStore, OldFilesLoadAsOneWorkspace) {
   // A version 1 file, as written before workspaces existed.
   base::Pickle pickle;

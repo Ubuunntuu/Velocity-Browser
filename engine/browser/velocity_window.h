@@ -92,6 +92,10 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Current tabs of every window of `ctx`, for the session file.
   static SessionState CaptureSession(content::BrowserContext* ctx);
   static void CloseAll();
+  // History was cleared from `begin` on: forget recently closed tabs (in
+  // every window of `ctx`) that hold pages from that range.
+  static void ForgetClosedTabsSince(content::BrowserContext* ctx,
+                                    base::Time begin);
   // Asks every window to close normally; quits once the last one is gone
   // (or right away if there are none).
   static void CloseAllWindows();
