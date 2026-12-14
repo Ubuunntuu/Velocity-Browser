@@ -28,6 +28,7 @@
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/tab_strip_view.h"
+#include "velocity/browser/tab_suspension.h"
 
 namespace bookmarks { class BookmarkModel; }
 namespace content { class BrowserContext; class WebContents; }
@@ -95,6 +96,18 @@ class VelocityWindow : public content::WebContentsDelegate,
   // (or right away if there are none).
   static void CloseAllWindows();
   static void SetQuitClosure(base::OnceClosure quit);
+
+  // --- velocity://performance
+  struct TabStatus {
+    raw_ptr<content::WebContents> contents;  // valid during the call only
+    bool shown;                              // on screen right now
+  };
+  // Every tab of every workspace in the windows of `ctx`.
+  static std::vector<TabStatus> TabsOf(content::BrowserContext* ctx);
+  // Suspends `tab` now unless it is on screen or protected (audio, capture,
+  // unsaved changes...). True if it was suspended.
+  static bool SuspendNow(content::BrowserContext* ctx,
+                         content::WebContents* tab);
 
   ~VelocityWindow() override;
 
@@ -194,6 +207,10 @@ class VelocityWindow : public content::WebContentsDelegate,
   // Background tab management (Phase 3).
   void SuspendIdleTabs();
   void SuspendIdleTabsAfter(base::TimeDelta after);
+  TabFacts FactsFor(content::WebContents* tab, bool shown);
+  bool IsShown(size_t index) const;  // active tab or visible split half
+  // Finds `tab` in this window (any workspace); suspends it if allowed.
+  bool SuspendIfAllowed(content::WebContents* tab);
   bool SuspendTab(std::unique_ptr<content::WebContents>& slot,
                   std::optional<std::pair<uintptr_t, uintptr_t>>& split);
   void UpdateWorkspaceUI();

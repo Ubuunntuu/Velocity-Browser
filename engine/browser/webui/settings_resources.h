@@ -54,6 +54,8 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <label><input type="radio" name="suspend_after_minutes" value="60"> After 1 hour</label>
       <label><input type="radio" name="suspend_after_minutes" value="0"> Never</label>
     </div>
+    <button id="open-performance" type="button">Open performance monitor
+      <span class="kbd">Shift+Esc</span></button>
   </section>
 
   <section>
@@ -103,6 +105,7 @@ input[type=radio], input[type=checkbox] { accent-color: #3d8bff;
   width: 16px; height: 16px; margin: 0; }
 .toggle { margin-top: 6px; }
 .kbd { margin-left: auto; color: #8a8fa0; font-size: 12px; }
+button .kbd { margin-left: 8px; }
 .row { display: flex; align-items: center; gap: 12px; margin: 8px 8px 4px; }
 select { background: #14151a; color: inherit; border: 1px solid #2e3240;
          border-radius: 8px; padding: 6px 10px; font: inherit; }
@@ -204,6 +207,9 @@ clear.addEventListener('click', async () => {
   }
   clear.disabled = false;
 });
+
+document.getElementById('open-performance')
+    .addEventListener('click', () => send('openPerformance'));
 
 init();
 )JS";

@@ -54,6 +54,7 @@
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/webui/bookmarks_ui.h"
 #include "velocity/browser/webui/downloads_ui.h"
+#include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/split_divider.h"
 #include "velocity/browser/startup_metrics.h"
@@ -73,7 +74,7 @@ enum class Command {
   kShowHistory, kShowBookmarks, kToggleBookmark, kToggleBookmarkBar,
   kShowDownloads, kReopenClosedTab, kNewWindow, kNewPrivateWindow,
   kToggleSplit, kNextWorkspace, kPrevWorkspace, kNewWorkspace,
-  kReload, kBack, kForward,
+  kReload, kBack, kForward, kShowPerformance,
 };
 
 struct Shortcut {
@@ -112,6 +113,7 @@ constexpr Shortcut kShortcuts[] = {
     {ui::VKEY_D, kCtrl, Command::kToggleBookmark},
     {ui::VKEY_B, kCtrlShift, Command::kToggleBookmarkBar},
     {ui::VKEY_J, kCtrl, Command::kShowDownloads},
+    {ui::VKEY_ESCAPE, ui::EF_SHIFT_DOWN, Command::kShowPerformance},
     {ui::VKEY_T, kCtrlShift, Command::kReopenClosedTab},
     {ui::VKEY_N, kCtrl, Command::kNewWindow},
     {ui::VKEY_N, kCtrlShift, Command::kNewPrivateWindow},
@@ -1034,41 +1036,43 @@ void VelocityWindow::SuspendIdleTabs() {
   SuspendIdleTabsAfter(base::Minutes(std::max(minutes, 0)));
 }
 
+TabFacts VelocityWindow::FactsFor(content::WebContents* tab, bool shown) {
+  TabFacts f;
+  f.shown = shown;
+  f.suspended = tab->GetController().NeedsReload();
+  f.audible = tab->IsCurrentlyAudible();
+  f.captured = tab->IsBeingCaptured();
+  f.loading = tab->IsLoading();
+  f.unsaved_warning = tab->NeedToFireBeforeUnloadOrUnloadEvents();
+  const GURL& url = tab->GetVisibleURL();
+  f.internal_page = url.SchemeIs(kVelocityScheme) ||
+                    url.SchemeIs(content::kChromeUIScheme);
+  f.device_or_pip =
+      tab->HasPictureInPictureVideo() || tab->HasPictureInPictureDocument();
+  for (auto cap : {content::WebContentsCapabilityType::kUSB,
+                   content::WebContentsCapabilityType::kBluetoothConnected,
+                   content::WebContentsCapabilityType::kBluetoothScanning,
+                   content::WebContentsCapabilityType::kHID,
+                   content::WebContentsCapabilityType::kSerial,
+                   content::WebContentsCapabilityType::kGeolocation}) {
+    f.device_or_pip |= tab->IsCapabilityActive(cap);
+  }
+  // Chromium refuses to freeze a page it considers visible.
+  f.shown |= tab->GetVisibility() == content::Visibility::VISIBLE;
+  f.frozen = IsFrozen(tab);
+  f.idle = base::TimeTicks::Now() - LastSeen(tab);
+  return f;
+}
+
+bool VelocityWindow::IsShown(size_t index) const {
+  return index == active_index_ || (InSplit(active_index_) && InSplit(index));
+}
+
 void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
   if (after.is_zero()) return;
-  const base::TimeTicks now = base::TimeTicks::Now();
-  const bool split_shown = InSplit(active_index_);
-  auto facts = [&](content::WebContents* tab, bool shown) {
-    TabFacts f;
-    f.shown = shown;
-    f.suspended = tab->GetController().NeedsReload();
-    f.audible = tab->IsCurrentlyAudible();
-    f.captured = tab->IsBeingCaptured();
-    f.loading = tab->IsLoading();
-    f.unsaved_warning = tab->NeedToFireBeforeUnloadOrUnloadEvents();
-    const GURL& url = tab->GetVisibleURL();
-    f.internal_page = url.SchemeIs(kVelocityScheme) ||
-                      url.SchemeIs(content::kChromeUIScheme);
-    f.device_or_pip =
-        tab->HasPictureInPictureVideo() || tab->HasPictureInPictureDocument();
-    for (auto cap : {content::WebContentsCapabilityType::kUSB,
-                     content::WebContentsCapabilityType::kBluetoothConnected,
-                     content::WebContentsCapabilityType::kBluetoothScanning,
-                     content::WebContentsCapabilityType::kHID,
-                     content::WebContentsCapabilityType::kSerial,
-                     content::WebContentsCapabilityType::kGeolocation}) {
-      f.device_or_pip |= tab->IsCapabilityActive(cap);
-    }
-    // Chromium refuses to freeze a page it considers visible.
-    f.shown |= tab->GetVisibility() == content::Visibility::VISIBLE;
-    f.frozen = IsFrozen(tab);
-    f.idle = now - LastSeen(tab);
-    return f;
-  };
   bool changed = false;
   for (size_t i = 0; i < tabs_.size(); ++i) {
-    const bool shown = i == active_index_ || (split_shown && InSplit(i));
-    const TabFacts f = facts(tabs_[i].get(), shown);
+    const TabFacts f = FactsFor(tabs_[i].get(), IsShown(i));
     if (ShouldSuspend(f, after))
       changed |= SuspendTab(tabs_[i], split_);
     else if (ShouldFreeze(f, after))
@@ -1077,7 +1081,7 @@ void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
   for (size_t w = 0; w < workspaces_.size(); ++w) {
     if (w == current_ws_) continue;
     for (auto& tab : workspaces_[w].tabs) {
-      const TabFacts f = facts(tab.get(), /*shown=*/false);
+      const TabFacts f = FactsFor(tab.get(), /*shown=*/false);
       if (ShouldSuspend(f, after))
         SuspendTab(tab, workspaces_[w].split);
       else if (ShouldFreeze(f, after))
@@ -1085,6 +1089,59 @@ void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
     }
   }
   if (changed) UpdateTabStrip();
+}
+
+bool VelocityWindow::SuspendIfAllowed(content::WebContents* target) {
+  // Asked for explicitly: idle time doesn't matter, protections still do.
+  auto allowed = [&](content::WebContents* tab, bool shown) {
+    TabFacts f = FactsFor(tab, shown);
+    f.idle = base::TimeDelta::Max();
+    return ShouldSuspend(f, base::Seconds(1));
+  };
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    if (tabs_[i].get() != target) continue;
+    if (!allowed(target, IsShown(i)) || !SuspendTab(tabs_[i], split_))
+      return false;
+    UpdateTabStrip();
+    return true;
+  }
+  for (size_t w = 0; w < workspaces_.size(); ++w) {
+    if (w == current_ws_) continue;
+    for (auto& tab : workspaces_[w].tabs) {
+      if (tab.get() == target)
+        return allowed(target, false) && SuspendTab(tab, workspaces_[w].split);
+    }
+  }
+  return false;
+}
+
+// static
+std::vector<VelocityWindow::TabStatus> VelocityWindow::TabsOf(
+    content::BrowserContext* ctx) {
+  std::vector<TabStatus> out;
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ != ctx) continue;
+    for (size_t w = 0; w < window->workspaces_.size(); ++w) {
+      if (w == window->current_ws_) {
+        for (size_t i = 0; i < window->tabs_.size(); ++i)
+          out.push_back({window->tabs_[i].get(), window->IsShown(i)});
+      } else {
+        for (auto& tab : window->workspaces_[w].tabs)
+          out.push_back({tab.get(), false});
+      }
+    }
+  }
+  return out;
+}
+
+// static
+bool VelocityWindow::SuspendNow(content::BrowserContext* ctx,
+                                content::WebContents* tab) {
+  for (VelocityWindow* window : Windows()) {
+    if (window->browser_context_ == ctx && window->SuspendIfAllowed(tab))
+      return true;
+  }
+  return false;
 }
 
 bool VelocityWindow::SuspendTab(
@@ -1459,6 +1516,9 @@ bool VelocityWindow::AcceleratorPressed(const ui::Accelerator& accelerator) {
                 break;
               case Command::kShowDownloads:
                 w->ShowInternalPage(kDownloadsHost);
+                break;
+              case Command::kShowPerformance:
+                w->ShowInternalPage(kPerformanceHost);
                 break;
               case Command::kToggleBookmark:
                 w->ToggleBookmarkForActiveTab();

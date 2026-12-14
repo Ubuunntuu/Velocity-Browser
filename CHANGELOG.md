@@ -89,3 +89,5 @@
   them a while (idle time now counts from when the tab was hidden).
 - Fixed: creating a workspace left its tab stretched across the strip and
   hid the + button until the window was resized.
+- velocity://performance (Shift+Esc): live memory and CPU per tab and per
+  browser process, tab states, and buttons to suspend tabs.

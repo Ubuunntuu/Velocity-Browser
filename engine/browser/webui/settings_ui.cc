@@ -14,6 +14,9 @@
 #include "components/history/core/browser/history_service.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browsing_data_remover.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/common/referrer.h"
+#include "ui/base/page_transition_types.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
@@ -68,6 +71,10 @@ class SettingsHandler : public content::WebUIMessageHandler {
     web_ui()->RegisterMessageCallback(
         "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
                                          base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "openPerformance",
+        base::BindRepeating(&SettingsHandler::HandleOpenPerformance,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptDisallowed() override {
@@ -79,6 +86,14 @@ class SettingsHandler : public content::WebUIMessageHandler {
   VelocityBrowserContext* context() {
     return static_cast<VelocityBrowserContext*>(
         web_ui()->GetWebContents()->GetBrowserContext());
+  }
+
+  // args: [callbackId]. Browser-initiated, so it doesn't rely on one
+  // WebUI page being allowed to navigate to another.
+  void HandleOpenPerformance(const base::ListValue& args) {
+    web_ui()->GetWebContents()->GetController().LoadURL(
+        GURL("chrome://performance/"), content::Referrer(),
+        ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
   }
 
   // args: [callbackId] -> current settings + choices
