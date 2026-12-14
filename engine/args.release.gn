@@ -1,0 +1,20 @@
+# Release build: what users run. Speed AND hardening:
+#  - official build: ThinLTO (whole-program optimization), CFI (control-flow
+#    integrity against code-reuse exploits), no DCHECKs, static (no 484 .so)
+#  - no PGO: Chrome's published profiles don't match VELOCITY's binary
+is_official_build = true
+chrome_pgo_phase = 0
+is_debug = false
+is_component_build = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+dcheck_always_on = false
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+use_ozone = true
+ozone_platform_wayland = true
+ozone_platform_x11 = true
+# (concurrent_links is derived from RAM automatically under ThinLTO;
+# scripts/build_release.sh caps the build's memory instead.)
+root_extra_deps = [ "//velocity:velocity", "//velocity:velocity_unittests" ]

@@ -19,6 +19,8 @@ inline constexpr char kStartup[] = "velocity.startup";  // "restore"|"new_tab"
 inline constexpr char kWebsiteAppearance[] =
     "velocity.website_appearance";  // "dark"|"light"
 inline constexpr char kShowBookmarksBar[] = "velocity.show_bookmarks_bar";
+// Suspend tabs not shown for this many minutes; 0 = never.
+inline constexpr char kSuspendAfterMinutes[] = "velocity.suspend_after_minutes";
 
 void RegisterProfilePrefs(PrefRegistrySimple* registry);
 

@@ -31,6 +31,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kStartup, "restore");
   registry->RegisterStringPref(kWebsiteAppearance, "dark");
   registry->RegisterBooleanPref(kShowBookmarksBar, true);
+  registry->RegisterIntegerPref(kSuspendAfterMinutes, 30);
 }
 
 base::span<const SearchEngine> SearchEngines() {
@@ -53,6 +54,13 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
                                            const base::Value& value) {
   if (key == kShowBookmarksBar) {
     if (value.is_bool()) return value.Clone();
+    return std::nullopt;
+  }
+  if (key == kSuspendAfterMinutes) {
+    if (value.is_int() && (value.GetInt() == 0 || value.GetInt() == 10 ||
+                           value.GetInt() == 30 || value.GetInt() == 60)) {
+      return value.Clone();
+    }
     return std::nullopt;
   }
   if (!value.is_string()) return std::nullopt;

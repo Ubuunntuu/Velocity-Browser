@@ -91,6 +91,7 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("startup", p->GetString(prefs::kStartup));
     d.Set("website_appearance", p->GetString(prefs::kWebsiteAppearance));
     d.Set("show_bookmarks_bar", p->GetBoolean(prefs::kShowBookmarksBar));
+    d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));
     base::ListValue engines;
     for (const prefs::SearchEngine& e : prefs::SearchEngines()) {
       base::DictValue engine;

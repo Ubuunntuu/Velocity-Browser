@@ -76,3 +76,9 @@
   the session (session file format v2; older files load as one workspace).
 - Toolbar menus (workspaces, profiles, downloads) close when their button is
   clicked again instead of reopening.
+- Tab suspension: tabs left unseen for a while (Settings > Performance:
+  10/30/60 minutes or never; default 30) are unloaded to free memory and
+  reload when clicked. Tabs playing sound, capturing, or with unsaved changes
+  are never suspended. Suspended tabs are dimmed in the tab strip.
+- Release build config (engine/args.release.gn) and scripts/build_release.sh
+  (official build, ThinLTO, CFI, run under a memory cap).

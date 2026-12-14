@@ -3,6 +3,7 @@
 #include <array>
 #include <vector>
 
+#include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
@@ -55,6 +56,7 @@
 #include "velocity/browser/split_divider.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
+#include "velocity/browser/tab_suspension.h"
 #include "velocity/browser/ui_style.h"
 #include "velocity/browser/velocity_icons.h"
 #include "velocity/common/velocity_urls.h"
@@ -582,6 +584,16 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
         &VelocityWindow::UpdateProfileUI, base::Unretained(this)));
   }
   UpdateProfileUI();
+  // Background tab management: check once a minute.
+  suspend_timer_.Start(FROM_HERE, base::Minutes(1),
+                       base::BindRepeating(&VelocityWindow::SuspendIdleTabs,
+                                           base::Unretained(this)));
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+          "suspend-idle-tabs-after-seconds")) {
+    suspend_timer_.Start(FROM_HERE, base::Seconds(1),
+                         base::BindRepeating(&VelocityWindow::SuspendIdleTabs,
+                                             base::Unretained(this)));
+  }
   download_manager_ = browser_context_->GetDownloadManager();
   download_manager_->AddObserver(this);
   {  // downloads that started before this window existed
@@ -997,6 +1009,76 @@ void VelocityWindow::UpdateWorkspaceUI() {
                                                     name);
 }
 
+void VelocityWindow::SuspendIdleTabs() {
+  int minutes = prefs()->GetInteger(prefs::kSuspendAfterMinutes);
+  if (const std::string s =
+          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+              "suspend-idle-tabs-after-seconds");
+      !s.empty()) {
+    // Testing aid only: seconds instead of minutes.
+    int seconds = 0;
+    if (base::StringToInt(s, &seconds) && seconds > 0) {
+      SuspendIdleTabsAfter(base::Seconds(seconds));
+      return;
+    }
+  }
+  SuspendIdleTabsAfter(base::Minutes(std::max(minutes, 0)));
+}
+
+void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
+  if (after.is_zero()) return;
+  const base::TimeTicks now = base::TimeTicks::Now();
+  const bool split_shown = InSplit(active_index_);
+  auto facts = [&](content::WebContents* tab, bool shown) {
+    TabFacts f;
+    f.shown = shown;
+    f.suspended = tab->GetController().NeedsReload();
+    f.audible = tab->IsCurrentlyAudible();
+    f.captured = tab->IsBeingCaptured();
+    f.loading = tab->IsLoading();
+    f.unsaved_warning = tab->NeedToFireBeforeUnloadOrUnloadEvents();
+    const GURL& url = tab->GetVisibleURL();
+    f.internal_page = url.SchemeIs(kVelocityScheme) ||
+                      url.SchemeIs(content::kChromeUIScheme);
+    f.idle = now - tab->GetLastActiveTimeTicks();
+    return f;
+  };
+  bool changed = false;
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    const bool shown = i == active_index_ || (split_shown && InSplit(i));
+    if (ShouldSuspend(facts(tabs_[i].get(), shown), after))
+      changed |= SuspendTab(tabs_[i], split_);
+  }
+  for (size_t w = 0; w < workspaces_.size(); ++w) {
+    if (w == current_ws_) continue;
+    for (auto& tab : workspaces_[w].tabs) {
+      if (ShouldSuspend(facts(tab.get(), /*shown=*/false), after))
+        SuspendTab(tab, workspaces_[w].split);
+    }
+  }
+  if (changed) UpdateTabStrip();
+}
+
+bool VelocityWindow::SuspendTab(
+    std::unique_ptr<content::WebContents>& slot,
+    std::optional<std::pair<uintptr_t, uintptr_t>>& split) {
+  TabState state = CaptureTab(slot.get());
+  if (state.navigations.empty()) return false;  // blank tab: nothing to free
+  // Same path as session restore: history + scroll kept, nothing loaded.
+  std::unique_ptr<content::WebContents> light = NewContents();
+  RestoreTab(light.get(), state);
+  light->SetDelegate(this);
+  HistoryTabHelper::CreateForWebContents(light.get());
+  const auto old_id = reinterpret_cast<uintptr_t>(slot.get());
+  const auto new_id = reinterpret_cast<uintptr_t>(light.get());
+  if (split) {
+    if (split->first == old_id) split->first = new_id;
+    if (split->second == old_id) split->second = new_id;
+  }
+  slot = std::move(light);  // the old page (and its memory) goes away
+  return true;
+}
+
 void VelocityWindow::NewTab() {
   AddTab(NewContents(), tabs_.size(), /*foreground=*/true);
 }
@@ -1272,7 +1354,8 @@ void VelocityWindow::UpdateTabStrip() {
     if (url.is_empty() || url.IsAboutBlank()) title.clear();  // "New Tab"
     const uintptr_t id = reinterpret_cast<uintptr_t>(wc.get());
     infos.push_back({title, wc->IsLoading(), id,
-                     split_ && (split_->first == id || split_->second == id)});
+                     split_ && (split_->first == id || split_->second == id),
+                     wc->GetController().NeedsReload()});
   }
   tab_strip_->SetTabs(infos, active_index_);
 }

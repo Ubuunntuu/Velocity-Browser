@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "base/callback_list.h"
+#include "base/timer/timer.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -190,6 +191,11 @@ class VelocityWindow : public content::WebContentsDelegate,
   uintptr_t IdOf(size_t index) const;
   bool InSplit(size_t index) const;
   void ParkCurrentWorkspace();
+  // Background tab management (Phase 3).
+  void SuspendIdleTabs();
+  void SuspendIdleTabsAfter(base::TimeDelta after);
+  bool SuspendTab(std::unique_ptr<content::WebContents>& slot,
+                  std::optional<std::pair<uintptr_t, uintptr_t>>& split);
   void UpdateWorkspaceUI();
   std::string NextWorkspaceName() const;
   void OnDividerDragged(int x);
@@ -222,6 +228,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   };
   std::vector<Workspace> workspaces_;  // never empty
   size_t current_ws_ = 0;
+  base::RepeatingTimer suspend_timer_;
   // Recently closed tabs of this window, newest last (Ctrl+Shift+T).
   struct ClosedTab {
     TabState state;

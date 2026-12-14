@@ -80,12 +80,20 @@ class TabView : public views::View {
       title_->SetText(title);
       title_->SetTooltipText(title);
     }
-    if (active_ != active || paired_ != info.paired || first_update_) {
+    if (active_ != active || paired_ != info.paired ||
+        suspended_ != info.suspended || first_update_) {
       active_ = active;
       paired_ = info.paired;
+      suspended_ = info.suspended;
       first_update_ = false;
-      title_->SetEnabledColor(active || paired_ ? style::kText
-                                                : style::kTextMuted);
+      // Bright: shown. Muted: in the background. Dim: suspended (memory
+      // freed, reloads when clicked).
+      title_->SetEnabledColor(active_ || paired_ ? style::kText
+                              : suspended_       ? style::kIconDisabled
+                                                 : style::kTextMuted);
+      const std::u16string text(title_->GetText());
+      title_->SetTooltipText(suspended_ ? text + u" (suspended to save memory)"
+                                        : text);
       UpdateBackground();
     }
   }
@@ -209,6 +217,7 @@ class TabView : public views::View {
   bool active_ = false;
   bool hovered_ = false;
   bool paired_ = false;
+  bool suspended_ = false;
   bool first_update_ = true;
   bool dragging_ = false;
   gfx::Point press_point_;

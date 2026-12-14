@@ -12,6 +12,10 @@ TEST(Settings, OnlyKnownKeysAndValuesAccepted) {
   EXPECT_TRUE(ValidateSetting(prefs::kStartup, base::Value("new_tab")));
   EXPECT_TRUE(ValidateSetting(prefs::kWebsiteAppearance, base::Value("light")));
   EXPECT_TRUE(ValidateSetting(prefs::kShowBookmarksBar, base::Value(false)));
+  EXPECT_TRUE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(10)));
+  EXPECT_TRUE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(0)));
+  EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value(1)));
+  EXPECT_FALSE(ValidateSetting(prefs::kSuspendAfterMinutes, base::Value("30")));
   // Wrong values or types.
   EXPECT_FALSE(ValidateSetting(prefs::kSearchEngine, base::Value("evil.example")));
   EXPECT_FALSE(ValidateSetting(prefs::kStartup, base::Value(1)));

@@ -59,6 +59,7 @@ struct TabInfo {
   // animation find its tab even if other tabs open or close meanwhile.
   uintptr_t id = 0;  // identity token only; never dereferenced
   bool paired = false;  // one half of the split screen
+  bool suspended = false;  // memory freed; reloads when shown
 };
 
 // Horizontal tab strip: one view per tab plus a "+" button. Tabs share the

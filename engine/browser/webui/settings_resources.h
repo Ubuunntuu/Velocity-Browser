@@ -43,6 +43,20 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
   </section>
 
   <section>
+    <h2>Performance</h2>
+    <p class="hint">Tabs you haven't looked at for a while are suspended to
+      free memory. They keep their place and reload when you click them.
+      Tabs playing sound, sharing your screen or with unsaved changes are
+      never suspended.</p>
+    <div class="choices" role="radiogroup" aria-label="Suspend inactive tabs">
+      <label><input type="radio" name="suspend_after_minutes" value="10"> After 10 minutes</label>
+      <label><input type="radio" name="suspend_after_minutes" value="30"> After 30 minutes</label>
+      <label><input type="radio" name="suspend_after_minutes" value="60"> After 1 hour</label>
+      <label><input type="radio" name="suspend_after_minutes" value="0"> Never</label>
+    </div>
+  </section>
+
+  <section>
     <h2>Clear browsing data</h2>
     <div class="row">
       <label for="range">Time range</label>
@@ -120,11 +134,13 @@ function send(message, ...args) {
   });
 }
 
-function radioGroup(name, value) {
+// `numeric`: the setting is a number (radio values are strings in HTML).
+function radioGroup(name, value, numeric = false) {
   for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
-    input.checked = input.value === value;
+    input.checked = input.value === String(value);
     input.addEventListener('change', () => {
-      if (input.checked) send('set', name, input.value);
+      if (input.checked)
+        send('set', name, numeric ? Number(input.value) : input.value);
     });
   }
 }
@@ -146,6 +162,7 @@ async function init() {
   radioGroup('search_engine', s.search_engine);
   radioGroup('startup', s.startup);
   radioGroup('website_appearance', s.website_appearance);
+  radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
 
   const bar = document.getElementById('show_bookmarks_bar');
   bar.checked = s.show_bookmarks_bar;

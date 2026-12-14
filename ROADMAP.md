@@ -56,7 +56,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - Tab drag-and-drop (Chrome-style): dragged tab floats with the pointer (+ slides ahead); drop on a tab's middle = split (pair drawn as one tab-sized unit), on an edge = reorder; pull out of the strip = new window that follows the pointer (Wayland xdg_toplevel_drag via Widget::RunMoveLoop); dragging a window's only tab moves the window; dropping onto another window's strip combines them (same profile only) — user-confirmed 2026-12-13
   - ⬜ Split pair not restored after restart
 - ✅ Workspaces: named, colored groups of tabs per window (own tabs, active tab and split); toolbar icon tinted with the current workspace's color opens a menu (switch, rename, delete with confirm, new); Ctrl+Alt+←/→ and Ctrl+Alt+N; saved in the session (format v2, v1 files load as one workspace) — user-confirmed 2026-12-13
-  - ⬜ Inactive workspaces' tabs stay loaded (suspension is Phase 3)
+  - ✅ Inactive workspaces' tabs are suspended like other idle tabs (Phase 3)
 
 **Phase 2 complete** (remaining ⬜ items above are follow-ups, not blockers).
 
@@ -67,8 +67,15 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ `scripts/bench.sh`: hidden-KWin startup + memory benchmark — 1.46 s to first paint, ~200 MB private (developer component build; see PERFORMANCE.md)
 - ✅ Tab open/close animations (150 ms ease-out), tabs keep their own views (fixed × vanishing on another tab), own star icon, bubble/row hover rules
 - ✅ Fixed: shutdown crash (download delegate destroyed before DownloadManager shutdown) caused a 1–2 s close delay; window now hides instantly; `scripts/check_shutdown.sh` guards it (~8 ms close-to-exit)
-- ⬜ Release build (no component build/DCHECKs, ThinLTO/PGO) + before/after numbers
+- ⏳ Release build (no component build/DCHECKs, ThinLTO/PGO) + before/after numbers — see Phase 3
 - ⬜ Startup tracing (`--trace-startup` writes no file yet)
 
-## Phase 3–8
+## Phase 3 — performance (in progress)
+- ✅ Tab suspension: tabs not shown for 10/30/60 min (setting, default 30; Never) are replaced by a lazily restored copy that keeps title, place in the strip and back/forward history, and reloads on click; dimmed in the strip with a tooltip. Never suspended: visible (incl. split halves), playing audio, capturing screen/camera/mic, loading, beforeunload warning, internal pages. Parked workspaces included — user-confirmed 2026-12-13
+  - Pure decision function `ShouldSuspend` unit-tested; 47/47 tests pass
+  - ⬜ Memory saved not yet benchmarked
+- ⏳ Release build (`scripts/build_release.sh`: official, ThinLTO, CFI, memory-capped) — compiling
+- ⬜ velocity://performance resource monitor · adaptive performance profiles · GPU diagnostics · startup optimization · web benchmarks
+
+## Phase 4–8
 ⬜ Not started — see spec §11.
