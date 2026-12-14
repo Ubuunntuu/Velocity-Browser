@@ -18,6 +18,11 @@ if ! python3 tools/update_pgo_profiles.py --target=linux get_profile_path \
   python3 tools/update_pgo_profiles.py --target=linux update \
     --gs-url-base=chromium-optimization-profiles/pgo_profiles
 fi
+# V8's own profile for its built-in functions (~18 MB, same official set).
+if [[ ! -s v8/tools/builtins-pgo/profiles/x64.profile ]]; then
+  python3 v8/tools/builtins-pgo/download_profiles.py download \
+    --depot-tools "$ROOT/depot_tools" --check-v8-revision --quiet
+fi
 if ! cmp -s "$REPO/engine/args.release.gn" out/Release/args.gn; then
   cp "$REPO/engine/args.release.gn" out/Release/args.gn
   gn gen out/Release
