@@ -41,6 +41,17 @@ TEST(HttpsOnlyPolicy, PublicHostsAreNotExempt) {
   }
 }
 
+TEST(HttpsOnlyPolicy, ContinueAllowsTheWholeSite) {
+  EXPECT_EQ("neverssl.com", HttpsOnlyAllowKey(GURL("http://neverssl.com/")));
+  EXPECT_EQ("neverssl.com",
+            HttpsOnlyAllowKey(GURL("http://abc.neverssl.com/online")));
+  EXPECT_EQ("example.co.uk", HttpsOnlyAllowKey(GURL("http://a.example.co.uk/")));
+  // Separate github.io users stay separate.
+  EXPECT_NE(HttpsOnlyAllowKey(GURL("http://alice.github.io/")),
+            HttpsOnlyAllowKey(GURL("http://bob.github.io/")));
+  EXPECT_EQ("8.8.8.8", HttpsOnlyAllowKey(GURL("http://8.8.8.8/")));
+}
+
 TEST(HttpsOnlyPolicy, CustomPortsWarnInsteadOfGuessing) {
   EXPECT_EQ(HttpsOnlyAction::kWarn,
             DecideHttpsOnly(GURL("http://example.com:8080/")));

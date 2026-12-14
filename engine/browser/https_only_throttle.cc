@@ -30,7 +30,7 @@ const char kAllowlistKey[] = "velocity_https_only_allowlist";
 const char kPendingKey[] = "velocity_https_only_pending";
 
 struct Allowlist : base::SupportsUserData::Data {
-  std::set<url::Origin> origins;
+  std::set<std::string> sites;
 };
 
 // The https URL we substituted for an http one in this tab, so a failure
@@ -65,20 +65,19 @@ void LoadSoon(content::WebContents* wc,
 
 }  // namespace
 
-void AllowHttpForSession(content::BrowserContext* ctx,
-                         const url::Origin& origin) {
+void AllowHttpForSession(content::BrowserContext* ctx, const GURL& url) {
   auto* list = static_cast<Allowlist*>(ctx->GetUserData(kAllowlistKey));
   if (!list) {
     auto owned = std::make_unique<Allowlist>();
     list = owned.get();
     ctx->SetUserData(kAllowlistKey, std::move(owned));
   }
-  list->origins.insert(origin);
+  list->sites.insert(HttpsOnlyAllowKey(url));
 }
 
-bool IsHttpAllowed(content::BrowserContext* ctx, const url::Origin& origin) {
+bool IsHttpAllowed(content::BrowserContext* ctx, const GURL& url) {
   auto* list = static_cast<Allowlist*>(ctx->GetUserData(kAllowlistKey));
-  return list && list->origins.contains(origin);
+  return list && list->sites.contains(HttpsOnlyAllowKey(url));
 }
 
 GURL NotSecureWarningURL(const GURL& http_url, const char* reason) {
@@ -109,7 +108,7 @@ content::NavigationThrottle::ThrottleCheckResult HttpsOnlyThrottle::Check() {
   const GURL& url = nav->GetURL();
   HttpsOnlyAction action = DecideHttpsOnly(url);
   if (action == HttpsOnlyAction::kAllow) return PROCEED;
-  if (IsHttpAllowed(ctx, url::Origin::Create(url))) return PROCEED;
+  if (IsHttpAllowed(ctx, url)) return PROCEED;
 
   const char* reason = action == HttpsOnlyAction::kWarn ? "port" : nullptr;
   if (!reason && nav->IsPost()) reason = "post";  // can't resend the form

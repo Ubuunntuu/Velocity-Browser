@@ -27,11 +27,15 @@
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/tracker_blocker.h"
 #include "velocity/browser/secure_dns.h"
+#if defined(VELOCITY_TEST_AUTOMATION)
+#include "velocity/browser/test_automation.h"
+#endif
 #include "velocity/browser/velocity_browser_context.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "velocity/browser/webui/gpu_ui.h"
 #include "velocity/browser/webui/not_secure_ui.h"
+#include "velocity/browser/webui/site_data_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
@@ -68,6 +72,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<GpuUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<NotSecureUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<SiteDataUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   // Encryption key for profile data: the desktop keyring via the freedesktop
@@ -90,6 +96,9 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           "user-data-dir");
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
+#if defined(VELOCITY_TEST_AUTOMATION)
+  MaybeStartTestAutomation(profile_dir, home.Append(".config/velocity"));
+#endif
   performance_ = std::make_unique<PerformanceController>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
   // DNS-over-HTTPS from the start, before the first page's lookups.
@@ -153,6 +162,9 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   profiles_->FlushAllSessions();
   profiles_->set_shutting_down();  // closing windows now isn't "user closed"
   VelocityWindow::CloseAll();
+#if defined(VELOCITY_TEST_AUTOMATION)
+  StopTestAutomation();
+#endif
   trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one
   performance_.reset();

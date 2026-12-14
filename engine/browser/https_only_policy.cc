@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "net/base/ip_address.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/base/url_util.h"
 #include "url/url_constants.h"
 
@@ -21,6 +22,12 @@ bool IsHttpsOnlyExempt(const GURL& url) {
     if (host.ends_with(suffix)) return true;
   }
   return false;
+}
+
+std::string HttpsOnlyAllowKey(const GURL& url) {
+  std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
+      url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
+  return site.empty() ? std::string(url.host()) : site;
 }
 
 GURL HttpsVersion(const GURL& url) {

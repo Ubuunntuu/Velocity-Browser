@@ -19,7 +19,8 @@ namespace velocity {
 //    to http), or the URL can't be upgraded (custom port, form POST), the
 //    velocity://not-secure warning is shown and nothing is sent over http
 //    until the user chooses "Continue to site".
-// That choice lasts for the profile's session (forgotten on restart).
+// That choice covers the whole site and lasts for the profile's session
+// (forgotten on restart).
 class HttpsOnlyThrottle : public content::NavigationThrottle {
  public:
   static void MaybeAdd(content::NavigationThrottleRegistry& registry);
@@ -37,11 +38,10 @@ class HttpsOnlyThrottle : public content::NavigationThrottle {
   ThrottleCheckResult Check();
 };
 
-// "Continue to site" on the warning page: allow plain http for `origin` in
-// `ctx` until the browser restarts.
-void AllowHttpForSession(content::BrowserContext* ctx,
-                         const url::Origin& origin);
-bool IsHttpAllowed(content::BrowserContext* ctx, const url::Origin& origin);
+// "Continue to site" on the warning page: allow plain http for `url`'s
+// site (HttpsOnlyAllowKey) in `ctx` until the browser restarts.
+void AllowHttpForSession(content::BrowserContext* ctx, const GURL& url);
+bool IsHttpAllowed(content::BrowserContext* ctx, const GURL& url);
 
 // velocity://not-secure/?url=<http url>&reason=failed|port|post
 GURL NotSecureWarningURL(const GURL& http_url, const char* reason);

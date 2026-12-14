@@ -8,6 +8,7 @@
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/https_only_throttle.h"
+#include "content/public/browser/devtools_manager_delegate.h"
 #include "content/public/browser/navigation_throttle_registry.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
@@ -83,5 +84,14 @@ void VelocityContentBrowserClient::CreateThrottlesForNavigation(
     content::NavigationThrottleRegistry& registry) {
   HttpsOnlyThrottle::MaybeAdd(registry);
 }
+
+#if defined(VELOCITY_TEST_AUTOMATION)
+std::unique_ptr<content::DevToolsManagerDelegate>
+VelocityContentBrowserClient::CreateDevToolsManagerDelegate() {
+  // Defaults only: lets scripts/e2e attach to existing tabs; it can't open
+  // windows or tabs (no CreateNewTarget).
+  return std::make_unique<content::DevToolsManagerDelegate>();
+}
+#endif
 
 }  // namespace velocity

@@ -25,6 +25,11 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
   // HTTPS-only mode.
   void CreateThrottlesForNavigation(
       content::NavigationThrottleRegistry& registry) override;
+#if defined(VELOCITY_TEST_AUTOMATION)
+  // Dev builds only: required by the test-automation DevTools server.
+  std::unique_ptr<content::DevToolsManagerDelegate>
+  CreateDevToolsManagerDelegate() override;
+#endif
   void OverrideWebPreferences(content::WebContents* web_contents,
                               content::SiteInstance& main_frame_site,
                               blink::web_pref::WebPreferences* prefs) override;

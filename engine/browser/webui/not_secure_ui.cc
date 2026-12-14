@@ -71,7 +71,7 @@ class NotSecureHandler : public content::WebUIMessageHandler {
     const GURL url = BlockedURL();
     if (!url.is_valid()) return;
     content::WebContents* wc = web_ui()->GetWebContents();
-    AllowHttpForSession(wc->GetBrowserContext(), url::Origin::Create(url));
+    AllowHttpForSession(wc->GetBrowserContext(), url);
     // Replace the warning in history so Back skips it.
     content::NavigationController::LoadURLParams params(url);
     params.should_replace_current_entry = true;

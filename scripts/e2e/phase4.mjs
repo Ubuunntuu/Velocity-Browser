@@ -1,0 +1,236 @@
+// End-to-end checks for Phase 4 (privacy). Run via scripts/e2e/run.sh, which
+// provides a hidden KWin session. Starts the developer build with a
+// throwaway profile and the test-automation hook, serves test pages from
+// two local "sites" (localhost and 127.0.0.1 are different sites), and
+// drives VELOCITY over the DevTools protocol.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {attachPage, connect, sleep, until} from './cdp.mjs';
+
+const BIN = process.env.VELOCITY_BIN ??
+    `${os.homedir()}/chromium/src/out/Velocity/velocity`;
+const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-e2e-'));
+const results = [];
+
+// --- test pages ----------------------------------------------------------
+const PAGES = {
+  // Top-level page on localhost embedding a frame from 127.0.0.1 (another
+  // site) that sets and reads back a SameSite=None cookie.
+  '/third-party.html': `<!doctype html><title>3p</title>
+    <iframe src="http://127.0.0.1:PORT/set-cookie.html"></iframe>
+    <script>
+      window.result = new Promise((r) => addEventListener('message', (e) => r(e.data)));
+    </script>`,
+  '/set-cookie.html': `<!doctype html><script>
+      document.cookie = 'tp' + Date.now() + '=1; SameSite=None; Secure; max-age=600';
+      parent.postMessage(document.cookie.includes('tp') ? 'stored' : 'blocked', '*');
+    </script>`,
+  '/tracker.html': `<!doctype html><title>tracker</title><script>
+      window.result = new Promise((r) => {
+        const s = document.createElement('script');
+        s.src = 'https://www.google-analytics.com/analytics.js';
+        s.onload = () => r('loaded');
+        s.onerror = () => r('blocked');
+        document.head.append(s);
+      });
+    </script>`,
+  '/store.html': `<!doctype html><title>store</title><script>
+      document.cookie = 'kept=1; max-age=3600';
+      localStorage.setItem('blob', 'x'.repeat(40000));
+      window.result = Promise.resolve('stored');
+    </script>`,
+  '/read.html': `<!doctype html><script>
+      window.result = Promise.resolve(
+          (document.cookie.includes('kept') ? 'cookie ' : '') +
+          (localStorage.getItem('blob') ? 'storage' : ''));
+    </script>`,
+};
+const server = http.createServer((req, res) => {
+  const body = PAGES[req.url.split('?')[0]];
+  if (!body) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, {'content-type': 'text/html'});
+  res.end(body.replaceAll('PORT', String(server.address().port)));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const PORT = server.address().port;
+const LOCAL = `http://localhost:${PORT}`;
+
+// --- browser ---------------------------------------------------------------
+const browser = spawn(BIN, [
+  `--user-data-dir=${PROFILE}`, '--velocity-test-automation-port=0',
+  '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+let log = '';
+browser.stderr.on('data', (d) => { log += d; });
+
+async function check(name, fn) {
+  try {
+    const detail = await fn();
+    results.push({name, ok: true, detail});
+  } catch (e) {
+    results.push({name, ok: false, detail: e.message});
+  }
+}
+const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+let cdp;
+try {
+  cdp = await connect(PROFILE);
+  const tab = await attachPage(cdp);
+  const load = async (url) => {
+    await tab.go(url);
+    await sleep(300);
+    await until(async () => (await tab.eval('document.readyState')) === 'complete',
+                20000, `load of ${url}`);
+  };
+  const settings = async (js) => {
+    await load('chrome://settings/');
+    await until(() => tab.eval(`!!document.getElementById('https_only')?.isConnected`),
+                10000, 'settings page');
+    await sleep(500);  // init() fills the controls
+    return tab.eval(js);
+  };
+
+  // HTTPS-only -------------------------------------------------------------
+  await check('HTTPS-only upgrades http to https', async () => {
+    await tab.go('http://example.com/');
+    const url = await until(async () => {
+      const u = await tab.url();
+      return u.startsWith('https://example.com') && u;
+    }, 20000, 'https://example.com');
+    return url;
+  });
+  await check('HTTPS-only warns for a site without https', async () => {
+    await tab.go('http://neverssl.com/');
+    return until(async () => {
+      const u = await tab.url();
+      return u.includes('not-secure') && u;
+    }, 25000, 'warning page');
+  });
+  await check('"Continue to site" opens the http page and remembers it', async () => {
+    await until(() => tab.eval(`!!document.getElementById('proceed')`), 5000, 'button');
+    await tab.eval(`document.getElementById('proceed').click()`);
+    await until(async () => (await tab.url()).startsWith('http://neverssl.com'),
+                20000, 'http://neverssl.com');
+    await tab.go('about:blank');
+    await sleep(300);
+    await tab.go('http://neverssl.com/');
+    await sleep(4000);
+    const u = await tab.url();
+    // neverssl.com hops to random subdomains: the whole site is allowed.
+    expect(/^http:\/\/([a-z0-9-]+\.)?neverssl\.com/.test(u), `second visit went to ${u}`);
+    return 'allowed for the session';
+  });
+  await check('HTTPS-only leaves localhost alone', async () => {
+    await load(`${LOCAL}/read.html`);
+    const u = await tab.url();
+    expect(u.startsWith('http://localhost'), u);
+    return u;
+  });
+
+  // Third-party cookies ----------------------------------------------------
+  await check('Third-party cookies blocked by default', async () => {
+    await load(`${LOCAL}/third-party.html`);
+    const r = await tab.eval('window.result');
+    expect(r === 'blocked', `iframe says: ${r}`);
+    return r;
+  });
+  await check('Turning blocking off in Settings applies immediately', async () => {
+    await settings(`(() => { const b = document.getElementById('block_third_party_cookies');
+                             b.click(); return b.checked; })()`);
+    await sleep(800);
+    await load(`${LOCAL}/third-party.html`);
+    const r = await tab.eval('window.result');
+    expect(r === 'stored', `iframe says: ${r}`);
+    // Back on, and blocked again.
+    await settings(`document.getElementById('block_third_party_cookies').click()`);
+    await sleep(800);
+    await load(`${LOCAL}/third-party.html`);
+    const again = await tab.eval('window.result');
+    expect(again === 'blocked', `after re-enabling: ${again}`);
+    return 'off: stored, on again: blocked';
+  });
+
+  // Tracker blocking ------------------------------------------------------
+  await check('Tracker list downloaded', async () => {
+    const file = `${PROFILE}/Tracker Lists/easyprivacy.txt`;
+    await until(() => fs.existsSync(file) && fs.statSync(file).size > 100000,
+                60000, 'tracker list file');
+    await sleep(2000);  // indexed and sent to page processes
+    return `${Math.round(fs.statSync(file).size / 1024)} KB`;
+  });
+  await check('Google Analytics blocked on a third-party page', async () => {
+    await load(`${LOCAL}/tracker.html`);
+    const r = await tab.eval('window.result');
+    expect(r === 'blocked', `script ${r}`);
+    return r;
+  });
+  await check('Tracker blocking off in Settings lets it load', async () => {
+    await settings(`document.getElementById('block_trackers').click()`);
+    await sleep(800);
+    await load(`${LOCAL}/tracker.html`);
+    const r = await tab.eval('window.result');
+    expect(r === 'loaded', `script ${r}`);
+    await settings(`document.getElementById('block_trackers').click()`);
+    return 'loaded when off';
+  });
+
+  // Secure DNS ------------------------------------------------------------
+  await check('Secure DNS: Strict + Cloudflare saved and pages still load', async () => {
+    await settings(`(() => {
+      const sel = document.getElementById('dns_provider');
+      sel.value = 'cloudflare'; sel.dispatchEvent(new Event('change'));
+      document.querySelector('input[name="dns_mode"][value="strict"]').click();
+    })()`);
+    await sleep(1500);
+    const state = JSON.parse(fs.readFileSync(`${PROFILE}/Local State`, 'utf8'));
+    const dns = state?.velocity?.dns;
+    expect(dns?.mode === 'strict' && dns?.provider === 'cloudflare',
+           `Local State has ${JSON.stringify(dns)}`);
+    await tab.go('https://example.org/');
+    await until(async () => (await tab.eval('document.title')).includes('Example'),
+                20000, 'example.org over strict DoH');
+    return 'strict/cloudflare, example.org loaded';
+  });
+
+  // Site data page --------------------------------------------------------
+  await check('Site data page lists a site and removes its data', async () => {
+    await load(`${LOCAL}/store.html`);
+    await tab.eval('window.result');
+    await load('chrome://site-data/');
+    const listed = await until(() => tab.eval(
+        `[...document.querySelectorAll('.site')].map((e) => e.textContent).join(',')`),
+        15000, 'site list');
+    expect(listed.includes('localhost'), `listed: ${listed}`);
+    // Two clicks (arm, then confirm) on localhost's Remove.
+    const click = `[...document.querySelectorAll('.row')]
+        .find((r) => r.querySelector('.site').textContent === 'localhost')
+        .querySelector('button').click()`;
+    await tab.eval(click);
+    await tab.eval(click);
+    await until(async () => !(await tab.eval(
+        `[...document.querySelectorAll('.site')].some((e) => e.textContent === 'localhost')`)),
+        15000, 'localhost gone from the list');
+    await load(`${LOCAL}/read.html`);
+    const left = await tab.eval('window.result');
+    expect(left === '', `still there: ${left}`);
+    return `listed [${listed}], removed, cookie and storage gone`;
+  });
+} catch (e) {
+  results.push({name: 'harness', ok: false, detail: e.message});
+} finally {
+  cdp?.close();
+  browser.kill('SIGTERM');
+  await sleep(1500);
+  server.close();
+}
+
+const crashed = /FATAL|Check failed/.test(log);
+if (crashed) results.push({name: 'no crash', ok: false, detail: log.match(/.*(FATAL|Check failed).*/)[0]});
+for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '  — ' + r.detail : ''}`);
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+fs.rmSync(PROFILE, {recursive: true, force: true});
+process.exit(failed ? 1 : 0);

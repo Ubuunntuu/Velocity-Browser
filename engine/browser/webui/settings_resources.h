@@ -97,6 +97,7 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <span>Block trackers<small>Stops known tracking scripts and pixels
         from other companies (EasyPrivacy list). Turn it off for a single
         site with the shield button in the toolbar</small></span></label>
+    <button id="open-site-data" type="button">See and remove site data</button>
     <div class="sub">Secure DNS</div>
     <p class="hint">Looks up site addresses over an encrypted connection, so
       your network and internet provider can't see which sites you visit.</p>
@@ -342,6 +343,8 @@ clear.addEventListener('click', async () => {
 
 document.getElementById('open-performance')
     .addEventListener('click', () => send('openPage', 'performance'));
+document.getElementById('open-site-data')
+    .addEventListener('click', () => send('openPage', 'site-data'));
 document.getElementById('open-gpu')
     .addEventListener('click', () => send('openPage', 'gpu'));
 

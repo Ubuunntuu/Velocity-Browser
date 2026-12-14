@@ -21,6 +21,9 @@ TEST_F(VelocityUrls, MapsKnownPagesBothWays) {
   ASSERT_TRUE(InternalToVelocityURL(&url));
   EXPECT_EQ(GURL("velocity://settings/"), url);
   EXPECT_EQ(GURL("velocity://history/"), VelocityPageURL("history"));
+  GURL site_data("velocity://site-data/");
+  EXPECT_TRUE(VelocityToInternalURL(&site_data));
+  EXPECT_EQ(GURL("chrome://site-data/"), site_data);
   GURL perf("velocity://performance/");
   EXPECT_TRUE(VelocityToInternalURL(&perf));
   EXPECT_EQ(GURL("chrome://performance/"), perf);

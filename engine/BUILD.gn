@@ -28,6 +28,8 @@ source_set("velocity_lib") {
     "browser/profiles_bubble.h",
     "browser/secure_dns.cc",
     "browser/secure_dns.h",
+    "browser/site_data_summary.cc",
+    "browser/site_data_summary.h",
     "browser/session_store.cc",
     "browser/session_store.h",
     "browser/shutdown_signals.cc",
@@ -99,6 +101,9 @@ source_set("velocity_lib") {
     "browser/webui/profiles_resources.h",
     "browser/webui/profiles_ui.cc",
     "browser/webui/profiles_ui.h",
+    "browser/webui/site_data_resources.h",
+    "browser/webui/site_data_ui.cc",
+    "browser/webui/site_data_ui.h",
     "browser/webui/settings_resources.h",
     "browser/webui/settings_ui.cc",
     "browser/webui/settings_ui.h",
@@ -125,6 +130,7 @@ source_set("velocity_lib") {
     "//third_party/blink/public/common",
     "//base:i18n",
     "//components/bookmarks/browser",
+    "//components/browsing_data/content",
     "//components/bookmarks/common",
     "//components/download/public/common:public",
     "//components/embedder_support:user_agent",
@@ -158,6 +164,16 @@ source_set("velocity_lib") {
     "//ui/wm",
     "//url",
   ]
+
+  # End-to-end test hook (see browser/test_automation.h): never in
+  # official/release builds.
+  if (!is_official_build) {
+    sources += [
+      "browser/test_automation.cc",
+      "browser/test_automation.h",
+    ]
+    defines = [ "VELOCITY_TEST_AUTOMATION" ]
+  }
 }
 
 executable("velocity") {
@@ -182,6 +198,7 @@ test("velocity_unittests") {
     "browser/history_tab_helper_unittest.cc",
     "browser/secure_dns_unittest.cc",
     "browser/session_store_unittest.cc",
+    "browser/site_data_summary_unittest.cc",
     "browser/split_divider_unittest.cc",
     "browser/tab_logic_unittest.cc",
     "browser/gpu_report_unittest.cc",

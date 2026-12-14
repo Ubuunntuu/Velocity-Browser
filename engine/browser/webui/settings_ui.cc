@@ -149,7 +149,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
   void HandleOpenPage(const base::ListValue& args) {
     if (args.size() != 2 || !args[1].is_string()) return;
     const std::string& page = args[1].GetString();
-    if (page != "performance" && page != "gpu") return;
+    if (page != "performance" && page != "gpu" && page != "site-data")
+      return;
     GURL url = VelocityPageURL(page);
     if (!VelocityToInternalURL(&url)) return;
     web_ui()->GetWebContents()->GetController().LoadURL(

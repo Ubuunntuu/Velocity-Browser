@@ -114,3 +114,9 @@
 - Secure DNS (on by default): site lookups go over HTTPS to Quad9 (or
   Cloudflare, Mullvad, Google), with a strict mode and an off switch in
   Settings › Privacy.
+- velocity://site-data: see what each site stores (cookies, storage) and
+  remove it per site or all at once (Settings › Privacy).
+- HTTPS-only: "Continue to site" now covers the whole site, so http-only
+  sites that hop between their own subdomains aren't stopped again.
+- End-to-end test suite (scripts/e2e) for the privacy features, using a
+  test hook that only exists in developer builds.

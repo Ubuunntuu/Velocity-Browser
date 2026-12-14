@@ -101,7 +101,11 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - ⬜ First pages of a brand-new profile load before the list arrives · ⬜ no per-page blocked count · ⬜ path/$domain= rules not supported
 - ✅ Secure DNS / DNS-over-HTTPS (Settings › Privacy, browser-wide in Local State): On (default: provider over HTTPS first, system DNS fallback so .lan names and captive portals work), Strict (HTTPS only), Off; providers Quad9 (default), Cloudflare, Mullvad, Google; applied at startup and live. Net-log check: lookups to dns.quad9.net in On/Strict, none in Off; page loads in all three — user-confirmed 2026-12-14
   - Named provider because Nobara's systemd-resolved stub (127.0.0.53) can't be auto-upgraded · ⬜ .lan fallback not tested with a real device
-- ⬜ Cookie management page · fingerprinting defenses
+- ✅ Site data page velocity://site-data (Settings › Privacy): every site's cookies and storage via //components/browsing_data BrowsingDataModel, grouped by site (private registries like github.io kept apart), search, per-site Remove and Remove all (click twice to confirm) — e2e-tested 2026-12-14
+- ✅ End-to-end tests: `scripts/e2e/run.sh phase4` (hidden KWin, throwaway profile) drives VELOCITY over the DevTools protocol via a **developer-build-only** hook (`--velocity-test-automation-port`, 127.0.0.1, refused for the real profile, not compiled into official builds). 11/11 pass: HTTPS upgrade, warning, Continue remembered, localhost exempt; 3P cookies blocked + live toggle; tracker list download, GA blocked, toggle off; Strict DoH saved + pages load; site data listed and removed
+  - Found by e2e: "Continue to site" now allows the whole site, not one host (http-only sites hop between subdomains)
+  - ⬜ Shield button and toolbar UI not covered (native views, not reachable over DevTools)
+- ⬜ Fingerprinting defenses
 
 ## Phase 5–8
 ⬜ Not started — see spec §11.
