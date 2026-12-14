@@ -302,13 +302,14 @@ void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
   // Each tab keeps its own view for its whole life (matched by id, not by
   // position), so per-view state such as "closing" can never leak onto a
   // different tab. Title/loading changes cost a label update, not a rebuild.
-  const size_t old_count = tabs_container_->children().size();
   std::vector<TabView*> stale;
   for (views::View* child : tabs_container_->children()) {
     auto* view = static_cast<TabView*>(child);
     if (IndexOfId(view->id()) < 0) stale.push_back(view);
   }
   for (TabView* view : stale) tabs_container_->RemoveChildViewT(view);
+
+  bool added = false;
 
   for (size_t i = 0; i < tabs.size(); ++i) {
     TabView* view = nullptr;
@@ -324,13 +325,15 @@ void TabStripView::SetTabs(const std::vector<TabInfo>& tabs, size_t active) {
     if (!view) {
       view = tabs_container_->AddChildViewAt(
           std::make_unique<TabView>(this, i, tabs[i].id), i);
+      added = true;
     }
     view->Update(i, tabs[i], i == active);
   }
-  // Count changes and split pairing both change tab widths.
+  // New/removed views and split pairing change tab widths. (Same count is
+  // not enough: switching workspaces swaps every tab for different ones.)
   size_t paired_now = 0;
   for (const TabInfo& t : tabs) paired_now += t.paired;
-  if (old_count != tabs.size() || paired_now != last_paired_count_) {
+  if (added || !stale.empty() || paired_now != last_paired_count_) {
     last_paired_count_ = paired_now;
     UpdateTabWidths();
   }

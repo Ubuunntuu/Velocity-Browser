@@ -33,6 +33,8 @@
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget_delegate.h"
 #include "content/public/common/url_constants.h"
+#include "content/public/browser/visibility.h"
+#include "content/public/browser/web_contents_capability_type.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/prefs/pref_service.h"
 #include "components/vector_icons/vector_icons.h"
@@ -702,6 +704,11 @@ content::WebContents* VelocityWindow::AddTab(
     SelectTab(index);
   } else {
     if (tabs_.size() > 1 && index <= active_index_) ++active_index_;
+    // Background tabs start hidden: lower priority, and they can be frozen.
+    if (!restoring_) {
+      raw->WasHidden();
+      MarkTabHidden(raw);
+    }
     UpdateTabStrip();
   }
   if (auto* store = session_store()) store->MarkDirty();
@@ -920,6 +927,8 @@ std::string VelocityWindow::NextWorkspaceName() const {
 
 void VelocityWindow::ParkCurrentWorkspace() {
   // Pages stop being shown (they keep running, like background tabs).
+  MarkTabHidden(web_view_->web_contents());
+  MarkTabHidden(split_view_->web_contents());
   web_view_->SetWebContents(nullptr);
   split_view_->SetWebContents(nullptr);
   Workspace& ws = workspaces_[current_ws_];
@@ -1040,20 +1049,39 @@ void VelocityWindow::SuspendIdleTabsAfter(base::TimeDelta after) {
     const GURL& url = tab->GetVisibleURL();
     f.internal_page = url.SchemeIs(kVelocityScheme) ||
                       url.SchemeIs(content::kChromeUIScheme);
-    f.idle = now - tab->GetLastActiveTimeTicks();
+    f.device_or_pip =
+        tab->HasPictureInPictureVideo() || tab->HasPictureInPictureDocument();
+    for (auto cap : {content::WebContentsCapabilityType::kUSB,
+                     content::WebContentsCapabilityType::kBluetoothConnected,
+                     content::WebContentsCapabilityType::kBluetoothScanning,
+                     content::WebContentsCapabilityType::kHID,
+                     content::WebContentsCapabilityType::kSerial,
+                     content::WebContentsCapabilityType::kGeolocation}) {
+      f.device_or_pip |= tab->IsCapabilityActive(cap);
+    }
+    // Chromium refuses to freeze a page it considers visible.
+    f.shown |= tab->GetVisibility() == content::Visibility::VISIBLE;
+    f.frozen = IsFrozen(tab);
+    f.idle = now - LastSeen(tab);
     return f;
   };
   bool changed = false;
   for (size_t i = 0; i < tabs_.size(); ++i) {
     const bool shown = i == active_index_ || (split_shown && InSplit(i));
-    if (ShouldSuspend(facts(tabs_[i].get(), shown), after))
+    const TabFacts f = facts(tabs_[i].get(), shown);
+    if (ShouldSuspend(f, after))
       changed |= SuspendTab(tabs_[i], split_);
+    else if (ShouldFreeze(f, after))
+      FreezeTab(tabs_[i].get());
   }
   for (size_t w = 0; w < workspaces_.size(); ++w) {
     if (w == current_ws_) continue;
     for (auto& tab : workspaces_[w].tabs) {
-      if (ShouldSuspend(facts(tab.get(), /*shown=*/false), after))
+      const TabFacts f = facts(tab.get(), /*shown=*/false);
+      if (ShouldSuspend(f, after))
         SuspendTab(tab, workspaces_[w].split);
+      else if (ShouldFreeze(f, after))
+        FreezeTab(tab.get());
     }
   }
   if (changed) UpdateTabStrip();
@@ -1255,6 +1283,11 @@ void VelocityWindow::UpdatePageViews() {
       if (id == split_->first) left = tab.get();
       if (id == split_->second) right = tab.get();
     }
+  }
+  // Pages leaving the screen start their idle clock now.
+  for (content::WebContents* shown :
+       {web_view_->web_contents(), split_view_->web_contents()}) {
+    if (shown && shown != left && shown != right) MarkTabHidden(shown);
   }
   // A WebContents can be shown by one view at a time: detach first.
   if (web_view_->web_contents() != left) web_view_->SetWebContents(nullptr);

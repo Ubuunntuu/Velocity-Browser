@@ -73,6 +73,9 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 ## Phase 3 — performance (in progress)
 - ✅ Tab suspension: tabs not shown for 10/30/60 min (setting, default 30; Never) are replaced by a lazily restored copy that keeps title, place in the strip and back/forward history, and reloads on click; dimmed in the strip with a tooltip. Never suspended: visible (incl. split halves), playing audio, capturing screen/camera/mic, loading, beforeunload warning, internal pages. Parked workspaces included — user-confirmed 2026-12-13
   - Pure decision function `ShouldSuspend` unit-tested; 47/47 tests pass
+  - ✅ Idle time counts from when the tab left the screen (Chromium's last-active time is stamped on show, which suspended tabs ~2 s after leaving them) — user-confirmed 2026-12-13
+- ✅ Tab freezing (stage 1): after a third of the suspend setting (max 5 min) hidden tabs are frozen (no scripts/timers, still in memory) and resume instantly without reloading; same exemptions as suspension plus USB/Bluetooth/HID/serial/location and picture-in-picture; background tabs now start hidden (lower priority); `scripts/bench/freeze.html` manual check — user-confirmed 2026-12-13
+  - 49/49 tests pass
   - ⬜ Memory saved not yet benchmarked
 - ⏳ Release build (`scripts/build_release.sh`: official, ThinLTO, CFI, memory-capped) — compiling
 - ⬜ velocity://performance resource monitor · adaptive performance profiles · GPU diagnostics · startup optimization · web benchmarks

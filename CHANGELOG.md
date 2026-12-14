@@ -82,3 +82,10 @@
   are never suspended. Suspended tabs are dimmed in the tab strip.
 - Release build config (engine/args.release.gn) and scripts/build_release.sh
   (official build, ThinLTO, CFI, run under a memory cap).
+- Tab freezing: hidden tabs pause (no scripts or timers) after a few minutes
+  and resume instantly when clicked, before being fully suspended later.
+  Tabs using devices, location or picture-in-picture are left running.
+- Fixed: tabs were suspended seconds after leaving them if you had been on
+  them a while (idle time now counts from when the tab was hidden).
+- Fixed: creating a workspace left its tab stretched across the strip and
+  hid the + button until the window was resized.

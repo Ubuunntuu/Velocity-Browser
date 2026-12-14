@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Manual check for tab freezing: the title counts seconds while the page
+     runs. Background it; after the freeze delay the count stops in the tab
+     strip. Click it again: counting resumes from the same number (no reload,
+     "loads" stays 1). -->
+<meta charset="utf-8">
+<title>0 s</title>
+<body style="background:#14151a;color:#e6e8ef;font:20px system-ui;padding:40px">
+<p>Ticks: <b id="n">0</b> · loads: <b id="l">1</b></p>
+<script>
+let n = 0;
+const loads = Number(sessionStorage.loads || 0) + 1;
+sessionStorage.loads = loads;
+document.getElementById('l').textContent = loads;
+setInterval(() => {
+  n++;
+  document.title = n + ' s';
+  document.getElementById('n').textContent = n;
+}, 1000);
+</script>

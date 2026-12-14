@@ -26,11 +26,29 @@ TEST(TabSuspension, ProtectedTabsStay) {
   for (bool TabFacts::*flag :
        {&TabFacts::shown, &TabFacts::suspended, &TabFacts::audible,
         &TabFacts::captured, &TabFacts::loading, &TabFacts::unsaved_warning,
-        &TabFacts::internal_page}) {
+        &TabFacts::internal_page, &TabFacts::device_or_pip}) {
     TabFacts t = IdleTab(base::Hours(5));
     t.*flag = true;
     EXPECT_FALSE(ShouldSuspend(t, after));
+    EXPECT_FALSE(ShouldFreeze(t, after));
   }
+}
+
+TEST(TabSuspension, FreezesBeforeSuspending) {
+  const base::TimeDelta after = base::Minutes(30);
+  EXPECT_EQ(base::Minutes(5), FreezeAfter(after));
+  EXPECT_EQ(base::Seconds(5), FreezeAfter(base::Seconds(15)));  // test mode
+  EXPECT_FALSE(ShouldFreeze(IdleTab(base::Minutes(4)), after));
+  EXPECT_TRUE(ShouldFreeze(IdleTab(base::Minutes(6)), after));
+  EXPECT_FALSE(ShouldSuspend(IdleTab(base::Minutes(6)), after));
+}
+
+TEST(TabSuspension, FreezeOnceAndNeverWhenDisabled) {
+  TabFacts t = IdleTab(base::Hours(1));
+  EXPECT_FALSE(ShouldFreeze(t, base::TimeDelta()));  // "Never"
+  t.frozen = true;
+  EXPECT_FALSE(ShouldFreeze(t, base::Minutes(30)));
+  EXPECT_TRUE(ShouldSuspend(t, base::Minutes(30)));  // frozen can still go
 }
 
 }  // namespace velocity

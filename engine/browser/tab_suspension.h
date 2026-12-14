@@ -3,9 +3,16 @@
 
 #include "base/time/time.h"
 
-// Suspending a tab = replacing it with a lightweight copy that keeps its
-// back/forward history, scroll position and title but has no running page
-// (its renderer memory is freed). It reloads when shown again.
+namespace content {
+class WebContents;
+}
+
+// Two stages for tabs the user isn't looking at:
+//  1. Frozen: the page stays in memory but runs no scripts, timers or
+//     animations (saves CPU/battery); it resumes instantly when shown.
+//  2. Suspended: the tab is replaced with a lightweight copy that keeps its
+//     back/forward history, scroll position and title but has no running
+//     page (its renderer memory is freed). It reloads when shown again.
 namespace velocity {
 
 struct TabFacts {
@@ -16,11 +23,29 @@ struct TabFacts {
   bool loading = false;
   bool unsaved_warning = false; // page has a "leave site?" handler
   bool internal_page = false;   // velocity:// pages
+  bool device_or_pip = false;   // USB/Bluetooth/HID/serial/location in use,
+                                // or a picture-in-picture window
+  bool frozen = false;          // already frozen
   base::TimeDelta idle;         // time since the tab was last shown
 };
 
-// `after` = the user's setting; zero means never suspend.
+// `after` = the user's setting; zero means never suspend (or freeze).
 bool ShouldSuspend(const TabFacts& tab, base::TimeDelta after);
+// Freezing starts well before suspension: a third of `after`, at most 5 min.
+base::TimeDelta FreezeAfter(base::TimeDelta after);
+bool ShouldFreeze(const TabFacts& tab, base::TimeDelta after);
+
+// Call when `tab` stops being shown. Idle time counts from then: Chromium's
+// own "last active" time is stamped when a tab is *shown*, so a tab you sat
+// on for 20 minutes would look 20 minutes idle the moment you left it.
+void MarkTabHidden(content::WebContents* tab);
+// When the tab was last on screen (hidden time, or shown time if later).
+base::TimeTicks LastSeen(content::WebContents* tab);
+
+// Freezes a hidden tab. Chromium unfreezes it by itself when it is shown.
+void FreezeTab(content::WebContents* tab);
+// True while frozen (false again once the tab has been shown since).
+bool IsFrozen(content::WebContents* tab);
 
 }  // namespace velocity
 
