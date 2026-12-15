@@ -19,6 +19,7 @@
 #include "base/strings/escape.h"
 #include "net/base/net_errors.h"
 #include "velocity/browser/https_only_policy.h"
+#include "velocity/browser/security_log.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
 
@@ -122,6 +123,7 @@ content::NavigationThrottle::ThrottleCheckResult HttpsOnlyThrottle::Check() {
     }
   }
   if (reason) {
+    SecurityLog::Record(ctx, SecurityEvent::kHttpsWarning, url, reason);
     wc->RemoveUserData(kPendingKey);
     LoadSoon(wc, NotSecureWarningURL(url, reason),
              ui::PAGE_TRANSITION_AUTO_TOPLEVEL, content::Referrer());
@@ -158,6 +160,8 @@ HttpsOnlyThrottle::WillFailRequest() {
   }
   const GURL http_url = pending->http_url;
   wc->RemoveUserData(kPendingKey);
+  SecurityLog::Record(wc->GetBrowserContext(), SecurityEvent::kHttpsWarning,
+                      http_url, "failed");
   LoadSoon(wc, NotSecureWarningURL(http_url, "failed"),
            ui::PAGE_TRANSITION_AUTO_TOPLEVEL, content::Referrer());
   return CANCEL_AND_IGNORE;

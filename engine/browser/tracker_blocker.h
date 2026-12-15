@@ -13,7 +13,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/time/time.h"
-#include "base/timer/timer.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_process_host_creation_observer.h"
 #include "content/public/browser/render_process_host_observer.h"
@@ -23,18 +22,25 @@
 namespace content {
 class BrowserContext;
 }
+namespace subresource_filter {
+class IndexedRulesetMatcher;
+}
+namespace url {
+class Origin;
+}
 namespace network {
 class SharedURLLoaderFactory;
-class SimpleURLLoader;
 }  // namespace network
 
 namespace velocity {
 
-// Tracker blocking, browser side. Keeps the EasyPrivacy list in
-// "<user data>/Tracker Lists/easyprivacy.txt" (refreshed every 4 days, off
-// the UI thread), indexes it once into read-only shared memory, and hands
-// that plus each profile's policy to every page process, where requests
-// are matched (velocity/renderer/tracker_filter_agent.h).
+class FilterListUpdater;
+
+// Tracker and ad blocking, browser side. Keeps EasyPrivacy and EasyList in
+// "<user data>/Tracker Lists/" (refreshed every 4 days, off the UI
+// thread), indexes each once into read-only shared memory, and hands those
+// plus each profile's policy to every page process, where requests are
+// matched (velocity/renderer/tracker_filter_agent.h).
 class TrackerBlocker : public content::RenderProcessHostCreationObserver,
                        public content::RenderProcessHostObserver {
  public:
@@ -71,10 +77,18 @@ class TrackerBlocker : public content::RenderProcessHostCreationObserver,
   // History cleared: sightings record where you were, so they go too.
   void ForgetSightings(content::BrowserContext* ctx);
 
-  size_t rule_count() const { return rule_count_; }
-  // A parsed, indexed list ready to share (built off the UI thread).
-  struct Loaded;
-  base::Time list_updated() const { return list_updated_; }
+  // Whether a frame loading `url` inside a document from `parent`, on a page
+  // at `top`, is an ad that should be blocked (and its space collapsed).
+  bool ShouldBlockAdFrame(content::BrowserContext* ctx,
+                          const GURL& url,
+                          const url::Origin& parent,
+                          const GURL& top);
+
+  struct AdsBuilt;
+
+  // Rules in the tracker / ad lists (0 until each has loaded).
+  size_t rule_count() const;
+  size_t ad_rule_count() const;
 
   // content::RenderProcessHostCreationObserver
   void OnRenderProcessHostCreated(content::RenderProcessHost* host) override;
@@ -82,21 +96,26 @@ class TrackerBlocker : public content::RenderProcessHostCreationObserver,
   void RenderProcessHostDestroyed(content::RenderProcessHost* host) override;
 
  private:
-  void OnLoaded(std::unique_ptr<Loaded> loaded);
-  void MaybeDownload();
-  void OnDownloaded(std::optional<std::string> body);
-  void SendList(mojom::TrackerFilter* filter);
+  void OnListReady();
+  void OnAdListReady(size_t list, bool loaded);
+  void RebuildAds();
+  void OnAdsBuilt(std::unique_ptr<AdsBuilt> built);
+  void SendLists(mojom::TrackerFilter* filter);
   void SendPolicy(content::RenderProcessHost* host,
                   mojom::TrackerFilter* filter);
 
-  base::FilePath list_path_;
-  FactoryGetter factory_;
-  base::ReadOnlySharedMemoryRegion region_;
-  size_t rule_count_ = 0;
-  base::Time list_updated_;
-  bool loading_ = true;
-  std::unique_ptr<network::SimpleURLLoader> download_;
-  base::RepeatingTimer refresh_timer_;
+  std::unique_ptr<FilterListUpdater> trackers_;
+  // EasyList and uBlock Origin's lists, combined into one index
+  // ("Tracker Lists/ads.index") once every saved copy has been read.
+  std::vector<std::unique_ptr<FilterListUpdater>> ad_lists_;
+  std::vector<bool> ad_list_started_;  // its saved copy has been read
+  bool ads_building_ = false;
+  bool ads_dirty_ = false;  // a list changed while building
+  base::FilePath lists_dir_;
+  std::unique_ptr<AdsBuilt> ads_;
+  // The browser's own view of the ad index, for frames.
+  base::ReadOnlySharedMemoryMapping ad_mapping_;
+  std::unique_ptr<subresource_filter::IndexedRulesetMatcher> ad_matcher_;
   std::map<content::RenderProcessHost*, mojo::Remote<mojom::TrackerFilter>>
       remotes_;
   base::ScopedMultiSourceObservation<content::RenderProcessHost,

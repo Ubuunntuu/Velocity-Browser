@@ -57,6 +57,7 @@
 #include "velocity/browser/new_tab_page.h"
 #include "velocity/browser/permissions/capture_indicator.h"
 #include "velocity/browser/permissions/media_devices.h"
+#include "velocity/browser/ad_mute_tab_helper.h"
 #include "velocity/browser/tracker_learner_tab_helper.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/bubble_toggle.h"
@@ -820,6 +821,7 @@ content::WebContents* VelocityWindow::AddTab(
   ApplyFingerprintingDefenses(contents.get());  // popups made by Chromium
   permissions::PermissionRequestManager::CreateForWebContents(contents.get());
   TrackerLearnerTabHelper::CreateForWebContents(contents.get());
+  AdMuteTabHelper::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if ((foreground || tabs_.size() == 1) && !restoring_) {
@@ -1580,12 +1582,14 @@ void VelocityWindow::UpdateShield() {
   const GURL url = active() ? active()->GetLastCommittedURL() : GURL();
   TrackerBlocker* blocker = TrackerBlocker::Get();
   const bool on =
-      blocker && prefs()->GetBoolean(prefs::kBlockTrackers) &&
+      blocker &&
+      (prefs()->GetBoolean(prefs::kBlockTrackers) ||
+       prefs()->GetBoolean(prefs::kBlockAds)) &&
       !(url.SchemeIsHTTPOrHTTPS() &&
         blocker->IsAllowedOn(browser_context_, TrackerBlocker::SiteFor(url)));
   style::SetButtonIcon(shield_, on ? icons::kShield : icons::kShieldOff);
-  shield_->SetTooltipText(on ? u"Trackers are blocked"
-                             : u"Trackers are allowed on this site");
+  shield_->SetTooltipText(on ? u"Trackers and ads are blocked"
+                             : u"Trackers and ads are allowed on this site");
 }
 
 void VelocityWindow::UpdateTabStrip() {

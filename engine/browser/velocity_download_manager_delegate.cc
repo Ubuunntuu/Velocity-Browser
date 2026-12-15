@@ -18,6 +18,8 @@
 #include "content/public/browser/download_manager.h"
 #include "net/base/filename_util.h"
 
+#include "velocity/browser/security_log.h"
+#include "velocity/browser/threat_protection.h"
 namespace velocity {
 
 namespace {
@@ -114,6 +116,14 @@ bool VelocityDownloadManagerDelegate::DetermineDownloadTarget(
     std::move(*callback).Run(std::move(info));
     return true;
   }
+  // Any address on the way (redirects included) on a malware/scam list.
+  bool dangerous_url = false;
+  if (ThreatProtection* threats = ThreatProtection::Get();
+      threats && ThreatProtection::EnabledFor(context_)) {
+    for (const GURL& url : item->GetUrlChain()) {
+      if (threats->Check(url)) dangerous_url = true;
+    }
+  }
   TargetRequest request{item->GetURL(), item->GetContentDisposition(),
                         item->GetSuggestedFilename(), item->GetMimeType(),
                         DownloadsDirectory()};
@@ -123,13 +133,16 @@ bool VelocityDownloadManagerDelegate::DetermineDownloadTarget(
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
       base::BindOnce(&ChooseTargetPath, std::move(request)),
       base::BindOnce(&VelocityDownloadManagerDelegate::OnTargetPathChosen,
-                     weak_factory_.GetWeakPtr(), item->GetId(),
+                     weak_factory_.GetWeakPtr(), item->GetId(), dangerous_url,
+                     item->GetURL(),
                      std::move(*callback)));
   return true;
 }
 
 void VelocityDownloadManagerDelegate::OnTargetPathChosen(
     uint32_t download_id,
+    bool dangerous_url,
+    const GURL& url,
     download::DownloadTargetCallback callback,
     const base::FilePath& target) {
   download::DownloadTargetInfo info;  // empty target_path = cancel
@@ -138,8 +151,15 @@ void VelocityDownloadManagerDelegate::OnTargetPathChosen(
     // Bytes land in "<name>.crdownload" and are renamed only when complete
     // (and, for dangerous types, only after the user clicks Keep).
     info.intermediate_path = target.AddExtension(FILE_PATH_LITERAL("crdownload"));
-    if (IsDangerousDownloadType(target)) {
+    if (dangerous_url) {
+      // Waits for Keep/Discard like a dangerous file type, whatever its type.
+      info.danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_URL;
+    } else if (IsDangerousDownloadType(target)) {
       info.danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;
+    }
+    if (info.danger_type != download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS) {
+      SecurityLog::Record(context_, SecurityEvent::kDownloadHeld, url,
+                          dangerous_url ? "dangerous address" : "file type");
     }
   }
   std::move(callback).Run(std::move(info));

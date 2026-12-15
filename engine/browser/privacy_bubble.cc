@@ -35,7 +35,8 @@ views::View* ShowPrivacyBubble(views::View* anchor,
   PrefService* prefs = static_cast<VelocityBrowserContext*>(context)->prefs();
   const bool web_page = page.SchemeIsHTTPOrHTTPS();
   const std::string site = web_page ? TrackerBlocker::SiteFor(page) : "";
-  const bool globally_on = prefs->GetBoolean(prefs::kBlockTrackers);
+  const bool globally_on = prefs->GetBoolean(prefs::kBlockTrackers) ||
+                           prefs->GetBoolean(prefs::kBlockAds);
 
   auto contents = std::make_unique<views::View>();
   contents->SetLayoutManager(std::make_unique<views::BoxLayout>(
@@ -43,7 +44,7 @@ views::View* ShowPrivacyBubble(views::View* anchor,
       /*between_child_spacing=*/8));
 
   auto* title = contents->AddChildView(std::make_unique<views::Label>(
-      web_page ? base::UTF8ToUTF16(site) : u"Tracker blocking"));
+      web_page ? base::UTF8ToUTF16(site) : u"Tracker and ad blocking"));
   title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   title->SetElideBehavior(gfx::ELIDE_HEAD);
   title->SetFontList(title->font_list().DeriveWithSizeDelta(2).DeriveWithWeight(
@@ -51,7 +52,7 @@ views::View* ShowPrivacyBubble(views::View* anchor,
 
   std::u16string status;
   if (!globally_on) {
-    status = u"Tracker blocking is off in Settings › Privacy.";
+    status = u"Tracker and ad blocking are off in Settings › Privacy.";
   } else if (!web_page) {
     status = u"Nothing to block on this page.";
   } else if (blocker->rule_count() == 0) {
@@ -65,12 +66,12 @@ views::View* ShowPrivacyBubble(views::View* anchor,
     row_layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
     auto* label =
-        row->AddChildView(std::make_unique<views::Label>(u"Block trackers"));
+        row->AddChildView(std::make_unique<views::Label>(u"Block trackers and ads"));
     label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     row_layout->SetFlexForView(label, 1);
     auto* toggle = row->AddChildView(std::make_unique<views::ToggleButton>());
     toggle->SetIsOn(!blocker->IsAllowedOn(context, site));
-    toggle->GetViewAccessibility().SetName(u"Block trackers on " +
+    toggle->GetViewAccessibility().SetName(u"Block trackers and ads on " +
                                            base::UTF8ToUTF16(site));
     toggle->SetCallback(base::BindRepeating(
         [](views::ToggleButton* toggle, content::BrowserContext* context,

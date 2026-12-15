@@ -46,6 +46,14 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kHttpsOnly, true);
   registry->RegisterBooleanPref(kBlockThirdPartyCookies, true);
   registry->RegisterBooleanPref(kBlockTrackers, true);
+  registry->RegisterBooleanPref(kBlockAds, true);
+  registry->RegisterBooleanPref(kWarnDangerousSites, true);
+  registry->RegisterBooleanPref(kClearHistoryOnExit, false);
+  registry->RegisterBooleanPref(kClearCookiesOnExit, false);
+  registry->RegisterBooleanPref(kClearCacheOnExit, false);
+  registry->RegisterBooleanPref(kClearDownloadsOnExit, false);
+  registry->RegisterIntegerPref(kHistoryDays, 0);
+  registry->RegisterBooleanPref(kCleanupPending, false);
   registry->RegisterBooleanPref(kReduceFingerprinting, true);
   registry->RegisterBooleanPref(kRandomizeFingerprints, true);
   registry->RegisterListPref(kTrackerAllowedSites);
@@ -78,10 +86,20 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
                                            const base::Value& value) {
   if (key == kShowBookmarksBar || key == kHttpsOnly ||
       key == kBlockThirdPartyCookies || key == kBlockTrackers ||
+      key == kBlockAds || key == kWarnDangerousSites ||
+      key == kClearHistoryOnExit || key == kClearCookiesOnExit ||
+      key == kClearCacheOnExit || key == kClearDownloadsOnExit ||
       key == kReduceFingerprinting || key == kRandomizeFingerprints ||
       key == kLearnTrackers) {
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
+  }
+  if (key == kHistoryDays) {
+    if (!value.is_int()) return std::nullopt;
+    const int v = value.GetInt();
+    return (v == 0 || v == 1 || v == 7 || v == 30)
+               ? std::optional<base::Value>(value.Clone())
+               : std::nullopt;
   }
   if (key == kSuspendAfterMinutes || key == kFreezeAfterMinutes) {
     if (!value.is_int()) return std::nullopt;

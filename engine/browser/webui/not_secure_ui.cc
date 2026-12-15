@@ -18,6 +18,7 @@
 #include "url/origin.h"
 #include "url/url_constants.h"
 #include "velocity/browser/https_only_throttle.h"
+#include "velocity/browser/security_log.h"
 #include "velocity/browser/webui/not_secure_resources.h"
 
 namespace velocity {
@@ -72,6 +73,8 @@ class NotSecureHandler : public content::WebUIMessageHandler {
     if (!url.is_valid()) return;
     content::WebContents* wc = web_ui()->GetWebContents();
     AllowHttpForSession(wc->GetBrowserContext(), url);
+    SecurityLog::Record(wc->GetBrowserContext(), SecurityEvent::kHttpsBypassed,
+                        url);
     // Replace the warning in history so Back skips it.
     content::NavigationController::LoadURLParams params(url);
     params.should_replace_current_entry = true;

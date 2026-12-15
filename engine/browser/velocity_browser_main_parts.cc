@@ -29,7 +29,11 @@
 #include "velocity/browser/webui/downloads_ui.h"
 #include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/performance_controller.h"
+#include "velocity/browser/privacy_cleanup.h"
+#include "velocity/browser/threat_protection.h"
 #include "velocity/browser/tracker_blocker.h"
+#include "velocity/browser/webui/dangerous_ui.h"
+#include "velocity/browser/webui/security_ui.h"
 #include "velocity/browser/secure_dns.h"
 #if defined(VELOCITY_TEST_AUTOMATION)
 #include "velocity/browser/test_automation.h"
@@ -94,6 +98,10 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<NotSecureUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<DangerousUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<SecurityUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<SiteDataUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<NewTabUIConfig>());
@@ -129,17 +137,18 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
   // DNS-over-HTTPS from the start, before the first page's lookups.
   ApplySecureDns(profiles_->local_state());
-  trackers_ = std::make_unique<TrackerBlocker>(
-      profile_dir, base::BindRepeating(
-                       []() -> scoped_refptr<network::SharedURLLoaderFactory> {
-                         ProfileManager* p = ProfileManager::Get();
-                         VelocityBrowserContext* ctx =
-                             p ? p->AnyLoadedProfile() : nullptr;
-                         // Prefs may still be loading for a runtime profile.
-                         if (!ctx || !ctx->prefs()) return nullptr;
-                         return ctx->GetDefaultStoragePartition()
-                             ->GetURLLoaderFactoryForBrowserProcess();
-                       }));
+  // Network access for list downloads (no cookies are sent).
+  auto list_factory = base::BindRepeating(
+      []() -> scoped_refptr<network::SharedURLLoaderFactory> {
+        ProfileManager* p = ProfileManager::Get();
+        VelocityBrowserContext* ctx = p ? p->AnyLoadedProfile() : nullptr;
+        // Prefs may still be loading for a runtime profile.
+        if (!ctx || !ctx->prefs()) return nullptr;
+        return ctx->GetDefaultStoragePartition()
+            ->GetURLLoaderFactoryForBrowserProcess();
+      });
+  trackers_ = std::make_unique<TrackerBlocker>(profile_dir, list_factory);
+  threats_ = std::make_unique<ThreatProtection>(profile_dir, list_factory);
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
   // just restores the previous session (or opens a new tab).
@@ -165,7 +174,11 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
 
 void VelocityBrowserMainParts::WillRunMainMessageLoop(
     std::unique_ptr<base::RunLoop>& run_loop) {
-  VelocityWindow::SetQuitClosure(run_loop->QuitClosure());
+  // Closing VELOCITY (last window, logout, SIGTERM): clear what Settings
+  // asks to be cleared on close, then leave the main loop.
+  VelocityWindow::SetQuitClosure(base::BindOnce(
+      [](base::OnceClosure quit) { RunExitCleanup(std::move(quit)); },
+      run_loop->QuitClosure()));
   // Logout / system shutdown / kill: leave the main loop normally so
   // PostMainMessageLoopRun saves everything (instead of dying mid-write).
   InstallShutdownSignalHandlers(
@@ -190,6 +203,7 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
 #if defined(VELOCITY_TEST_AUTOMATION)
   StopTestAutomation();
 #endif
+  threats_.reset();
   trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one
   desktop_notifications_.reset();  // after the profiles' notifications closed

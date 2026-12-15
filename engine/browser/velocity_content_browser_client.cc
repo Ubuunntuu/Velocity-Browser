@@ -6,10 +6,17 @@
 #include "base/command_line.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
+#include "net/base/net_errors.h"
+#include "content/public/browser/certificate_request_result_type.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
 #include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/ad_frame_throttle.h"
+#include "services/network/public/cpp/cookie_encryption_provider_impl.h"
+#include "velocity/browser/certificate_transparency.h"
 #include "velocity/browser/https_only_throttle.h"
+#include "velocity/browser/security_log.h"
+#include "velocity/browser/threat_protection.h"
 #include "velocity/browser/fingerprinting.h"
 #include "content/public/browser/devtools_manager_delegate.h"
 #include "content/public/browser/navigation_throttle_registry.h"
@@ -84,6 +91,38 @@ void VelocityContentBrowserClient::ConfigureNetworkContextParams(
   ContentBrowserClient::ConfigureNetworkContextParams(
       context, in_memory, relative_partition_path, network_context_params,
       cert_verifier_creation_params);
+  // Certificate Transparency, as in Chrome (certificate_transparency.h).
+  network_context_params->enforce_chrome_ct_policy = true;
+  // Regular profiles keep cookies (encrypted with the desktop keyring), the
+  // HTTP cache and network state on disk, like Chrome; private ones keep
+  // everything in memory. (Without file paths the network service keeps
+  // cookies in memory only: everyone was signed out at every restart.)
+  auto* velocity_context = static_cast<VelocityBrowserContext*>(context);
+  if (!in_memory && !context->IsOffTheRecord()) {
+    const base::FilePath path =
+        context->GetPath().Append(relative_partition_path);
+    auto& files = network_context_params->file_paths;
+    files = network::mojom::NetworkContextFilePaths::New();
+    files->data_directory = path.Append(FILE_PATH_LITERAL("Network"));
+    files->unsandboxed_data_path = path;
+    files->trigger_migration = false;
+    files->cookie_database_name = base::FilePath(FILE_PATH_LITERAL("Cookies"));
+    files->http_server_properties_file_name =
+        base::FilePath(FILE_PATH_LITERAL("Network Persistent State"));
+    files->transport_security_persister_file_name =
+        base::FilePath(FILE_PATH_LITERAL("TransportSecurity"));
+    files->trust_token_database_name =
+        base::FilePath(FILE_PATH_LITERAL("Trust Tokens"));
+    files->reporting_and_nel_store_database_name =
+        base::FilePath(FILE_PATH_LITERAL("Reporting and NEL"));
+    files->http_cache_directory = path.Append(FILE_PATH_LITERAL("Cache"));
+    if (CookieEncryptionProviderImpl* crypt =
+            velocity_context->cookie_encryption()) {
+      network_context_params->enable_encrypted_cookies = true;
+      network_context_params->cookie_encryption_provider =
+          crypt->BindNewRemote();
+    }
+  }
   network_context_params->cookie_manager_params =
       network::mojom::CookieManagerParams::New();
   // Settings may still be loading for a profile opened at runtime: block
@@ -97,9 +136,31 @@ void VelocityContentBrowserClient::ConfigureNetworkContextParams(
       prefs->GetBoolean(prefs::kBlockThirdPartyCookies);
 }
 
+void VelocityContentBrowserClient::OnNetworkServiceCreated(
+    network::mojom::NetworkService* network_service) {
+  ConfigureCertificateTransparency(network_service);
+}
+
+void VelocityContentBrowserClient::AllowCertificateError(
+    content::WebContents* web_contents,
+    int cert_error,
+    const net::SSLInfo& ssl_info,
+    const GURL& request_url,
+    bool is_primary_main_frame_request,
+    bool strict_enforcement,
+    base::OnceCallback<void(content::CertificateRequestResultType)> callback) {
+  SecurityLog::Record(web_contents->GetBrowserContext(),
+                      SecurityEvent::kCertificateError, request_url,
+                      net::ErrorToShortString(cert_error));
+  std::move(callback).Run(content::CERTIFICATE_REQUEST_RESULT_TYPE_DENY);
+}
+
 void VelocityContentBrowserClient::CreateThrottlesForNavigation(
     content::NavigationThrottleRegistry& registry) {
+  // Dangerous sites first: a phishing page gets the warning even over http.
+  DangerousSiteThrottle::MaybeAdd(registry);
   HttpsOnlyThrottle::MaybeAdd(registry);
+  AdFrameThrottle::MaybeAdd(registry);
 }
 
 #if defined(VELOCITY_TEST_AUTOMATION)

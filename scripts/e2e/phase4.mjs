@@ -141,11 +141,23 @@ try {
     return url;
   });
   await check('HTTPS-only warns for a site without https', async () => {
-    await tab.go('http://neverssl.com/');
-    return until(async () => {
-      const u = await tab.url();
-      return u.includes('not-secure') && u;
-    }, 25000, 'warning page');
+    // neverssl.com's servers occasionally answer over https after all; then
+    // the upgrade (correctly) succeeds and there's nothing to warn about.
+    // Retry until a visit really falls back to http.
+    const httpsLoaded = () => tab.eval(
+        `location.protocol === 'https:' && document.readyState === 'complete'`).catch(() => false);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      await tab.go('http://neverssl.com/');
+      const u = await until(async () => {
+        const u = await tab.url();
+        return (u.includes('not-secure') || (u.startsWith('https://') && await httpsLoaded())) && u;
+      }, 25000, 'warning page');
+      if (u.includes('not-secure')) return attempt > 1 ? `${u} (attempt ${attempt})` : u;
+      console.error(`   - site answered over https (${u}); retrying`);
+      await tab.go('about:blank');
+      await sleep(500);
+    }
+    throw new Error('neverssl.com kept serving https');
   });
   await check('"Continue to site" opens the http page and remembers it', async () => {
     await until(() => tab.eval(`!!document.getElementById('proceed')`), 5000, 'button');
@@ -199,6 +211,24 @@ try {
                 60000, 'tracker list file');
     await sleep(2000);  // indexed and sent to page processes
     return `${Math.round(fs.statSync(file).size / 1024)} KB`;
+  });
+  await check('EasyList + uBlock Origin lists downloaded, indexed and cached', async () => {
+    const dir = `${PROFILE}/Tracker Lists`;
+    const lists = ['easylist', 'ublock-filters', 'ublock-privacy', 'ublock-badware',
+                   'ublock-quick-fixes', 'ublock-unbreak'];
+    await until(() => lists.every((l) => fs.existsSync(`${dir}/${l}.txt`)), 90000, 'all ad lists');
+    // Built after the last download (rebuilds are coalesced).
+    const m = await until(() => {
+      const all = [...log.matchAll(/ad blocking: (\d+) URL rules, (\d+) hiding rules/g)];
+      const last = all.at(-1);
+      return last && fs.existsSync(`${dir}/ads.index`) &&
+          fs.statSync(`${dir}/ads.index`).mtimeMs >= Math.max(...lists.map((l) => fs.statSync(`${dir}/${l}.txt`).mtimeMs)) && last;
+    }, 60000, 'combined index');
+    const urlRules = Number(m[1]), hiding = Number(m[2]);
+    expect(urlRules > 20000 && hiding > 10000, `only ${urlRules} URL / ${hiding} hiding rules`);
+    const kb = lists.reduce((t, l) => t + fs.statSync(`${dir}/${l}.txt`).size, 0) / 1024;
+    return `${lists.length} lists (${Math.round(kb)} KB): ${urlRules} URL rules, ${hiding} hiding rules, ` +
+           `${Math.round(fs.statSync(`${dir}/ads.index`).size / 1024)} KB index`;
   });
   await check('Google Analytics blocked on a third-party page', async () => {
     await load(`${LOCAL}/tracker.html`);

@@ -3,7 +3,9 @@
 #include "base/functional/bind.h"
 #include "base/task/single_thread_task_runner.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
+#include "velocity/renderer/cosmetic_filter_agent.h"
 #include "velocity/renderer/fingerprint_agent.h"
+#include "velocity/renderer/scriptlet_agent.h"
 #include "velocity/renderer/tracker_filter_agent.h"
 
 namespace velocity {
@@ -15,6 +17,8 @@ void VelocityContentRendererClient::RenderThreadStarted() {
 void VelocityContentRendererClient::RenderFrameCreated(
     content::RenderFrame* render_frame) {
   AttachFingerprintAgent(render_frame);
+  AttachCosmeticFilterAgent(render_frame);
+  AttachScriptletAgent(render_frame);
 }
 
 void VelocityContentRendererClient::DidInitializeWorkerContextOnWorkerThread(

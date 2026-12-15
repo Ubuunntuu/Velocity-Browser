@@ -1,5 +1,7 @@
 #include "velocity/browser/velocity_browser_context.h"
 
+#include "services/network/public/cpp/cookie_encryption_provider_impl.h"
+
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/version_info/channel.h"
@@ -55,6 +57,10 @@ VelocityBrowserContext::VelocityBrowserContext(
     bookmarks_ = std::make_unique<bookmarks::BookmarkModel>(
         std::make_unique<VelocityBookmarkClient>(os_crypt));
     bookmarks_->Load(path_);  // reads/decrypts on a background sequence
+    if (os_crypt) {
+      cookie_encryption_ =
+          std::make_unique<CookieEncryptionProviderImpl>(os_crypt);
+    }
     session_store_ = std::make_unique<SessionStore>(
         path_, base::BindRepeating(&VelocityWindow::CaptureSession,
                                    base::Unretained(this)));

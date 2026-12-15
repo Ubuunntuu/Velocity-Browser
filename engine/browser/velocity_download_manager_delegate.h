@@ -42,6 +42,8 @@ class VelocityDownloadManagerDelegate : public content::DownloadManagerDelegate 
 
  private:
   void OnTargetPathChosen(uint32_t download_id,
+                          bool dangerous_url,
+                          const GURL& url,
                           download::DownloadTargetCallback callback,
                           const base::FilePath& target);
 

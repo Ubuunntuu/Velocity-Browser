@@ -1,3 +1,6 @@
+#include "velocity/browser/privacy_cleanup.h"
+#include "velocity/browser/privacy_level.h"
+#include "velocity/browser/security_log.h"
 #include "velocity/browser/webui/settings_ui.h"
 
 #include <map>
@@ -64,14 +67,19 @@ std::optional<base::Time> RangeStart(std::string_view range) {
 // removal), then reports back if the page is still open. Deletes itself.
 class RemovalWaiter : public BrowsingDataRemover::Observer {
  public:
-  explicit RemovalWaiter(base::OnceCallback<void(bool)> done)
-      : done_(std::move(done)) {}
+  RemovalWaiter(BrowsingDataRemover* remover,
+                base::OnceCallback<void(bool)> done)
+      : remover_(remover), done_(std::move(done)) {
+    remover_->AddObserver(this);  // required before the removal starts
+  }
   void OnBrowsingDataRemoverDone(uint64_t failed_data_types) override {
+    remover_->RemoveObserver(this);
     std::move(done_).Run(failed_data_types == 0);
     delete this;
   }
 
  private:
+  raw_ptr<BrowsingDataRemover> remover_;
   base::OnceCallback<void(bool)> done_;
 };
 
@@ -84,6 +92,10 @@ class SettingsHandler : public content::WebUIMessageHandler {
     web_ui()->RegisterMessageCallback(
         "set", base::BindRepeating(&SettingsHandler::HandleSet,
                                    base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "setPrivacyLevel",
+        base::BindRepeating(&SettingsHandler::HandleSetPrivacyLevel,
+                            base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
         "clearData", base::BindRepeating(&SettingsHandler::HandleClearData,
                                          base::Unretained(this)));
@@ -288,7 +300,7 @@ class SettingsHandler : public content::WebUIMessageHandler {
     if (args.size() != 2 || !args[1].is_string()) return;
     const std::string& page = args[1].GetString();
     if (page != "performance" && page != "gpu" && page != "site-data" &&
-        page != "newtab") {
+        page != "newtab" && page != "security") {
       return;
     }
     GURL url = VelocityPageURL(page);
@@ -321,6 +333,16 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("randomize_fingerprints",
           p->GetBoolean(prefs::kRandomizeFingerprints));
     d.Set("block_trackers", p->GetBoolean(prefs::kBlockTrackers));
+    d.Set("block_ads", p->GetBoolean(prefs::kBlockAds));
+    d.Set("privacy_level",
+          PrivacyLevelOf(CurrentPrivacySnapshot(context()->original())));
+    d.Set("clear_history_on_exit", p->GetBoolean(prefs::kClearHistoryOnExit));
+    d.Set("clear_cookies_on_exit", p->GetBoolean(prefs::kClearCookiesOnExit));
+    d.Set("clear_cache_on_exit", p->GetBoolean(prefs::kClearCacheOnExit));
+    d.Set("clear_downloads_on_exit",
+          p->GetBoolean(prefs::kClearDownloadsOnExit));
+    d.Set("history_days", p->GetInteger(prefs::kHistoryDays));
+    d.Set("warn_dangerous_sites", p->GetBoolean(prefs::kWarnDangerousSites));
     if (ProfileManager* pm = ProfileManager::Get()) {
       d.Set("dns_mode", pm->local_state()->GetString(kDnsModePref));
       d.Set("dns_provider", pm->local_state()->GetString(kDnsProviderPref));
@@ -362,31 +384,56 @@ class SettingsHandler : public content::WebUIMessageHandler {
     if (value) {
       context()->prefs()->Set(pref, *value);
       context()->prefs()->CommitPendingWrite();  // rare; written in background
-      // Profile changes apply now (energy-saving signal to page processes).
-      if (auto* perf = PerformanceController::Get()) perf->Refresh();
-      if (pref == prefs::kBlockTrackers ||
-          pref == prefs::kRandomizeFingerprints ||
-          pref == prefs::kLearnTrackers) {
-        if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
-      }
-      if (pref == prefs::kReduceFingerprinting)
-        ApplyFingerprintingDefensesToProfile(context());
-      if (pref == prefs::kBlockThirdPartyCookies) {
-        // Live, for this profile and its private windows (which share
-        // settings); new network contexts read the setting themselves.
-        VelocityBrowserContext* original = context()->original();
-        for (VelocityBrowserContext* c :
-             {original, ProfileManager::Get()
-                            ? ProfileManager::Get()->GetPrivateIfExists(original)
-                            : nullptr}) {
-          if (!c) continue;
-          c->GetDefaultStoragePartition()
-              ->GetCookieManagerForBrowserProcess()
-              ->BlockThirdPartyCookies(value->GetBool());
-        }
-      }
+      ApplySettingNow(pref);
     }
     ResolveJavascriptCallback(args[0], base::Value(value.has_value()));
+  }
+
+  // A changed setting takes effect at once where it can.
+  void ApplySettingNow(const std::string& pref) {
+    // Profile changes apply now (energy-saving signal to page processes).
+    if (auto* perf = PerformanceController::Get()) perf->Refresh();
+    if (pref == prefs::kBlockTrackers || pref == prefs::kBlockAds ||
+        pref == prefs::kRandomizeFingerprints ||
+        pref == prefs::kLearnTrackers) {
+      if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
+    }
+    if (pref == prefs::kReduceFingerprinting)
+      ApplyFingerprintingDefensesToProfile(context());
+    if (pref == prefs::kBlockThirdPartyCookies) {
+      // Live, for this profile and its private windows (which share
+      // settings); new network contexts read the setting themselves.
+      const bool block = context()->prefs()->GetBoolean(pref);
+      VelocityBrowserContext* original = context()->original();
+      for (VelocityBrowserContext* c :
+           {original, ProfileManager::Get()
+                          ? ProfileManager::Get()->GetPrivateIfExists(original)
+                          : nullptr}) {
+        if (!c) continue;
+        c->GetDefaultStoragePartition()
+            ->GetCookieManagerForBrowserProcess()
+            ->BlockThirdPartyCookies(block);
+      }
+    }
+    if (pref == prefs::kClearHistoryOnExit || pref == prefs::kClearCookiesOnExit ||
+        pref == prefs::kClearCacheOnExit || pref == prefs::kClearDownloadsOnExit) {
+      MarkExitCleanup(context()->original());
+    }
+  }
+
+  // args: [callbackId, "standard"|"strict"|"maximum"] -> bool
+  void HandleSetPrivacyLevel(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string() || !args[1].is_string())
+      return;
+    AllowJavascript();
+    const PrivacySnapshot before = CurrentPrivacySnapshot(context()->original());
+    const bool ok = ApplyPrivacyLevel(context()->original(), args[1].GetString());
+    if (ok) {
+      for (const auto& [name, value] : before.prefs) {
+        if (context()->prefs()->GetBoolean(name) != value) ApplySettingNow(name);
+      }
+    }
+    ResolveJavascriptCallback(args[0], base::Value(ok));
   }
 
   // args: [callbackId, ["history"|"downloads"|"cookies"|"cache", ...], range]
@@ -422,6 +469,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
       VelocityWindow::ForgetClosedTabsSince(context(), *begin);
       if (TrackerBlocker* b = TrackerBlocker::Get())
         b->ForgetSightings(context());
+      // The security log names sites you visited.
+      SecurityLog::For(context())->ClearSince(*begin);
       if (history::HistoryService* h = context()->history_service()) {
         h->ExpireHistoryBetween(/*restrict_urls=*/{}, std::nullopt, *begin,
                                 base::Time(), /*user_initiated=*/true,
@@ -432,10 +481,11 @@ class SettingsHandler : public content::WebUIMessageHandler {
       ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
       return;
     }
-    context()->GetBrowsingDataRemover()->RemoveAndReply(
+    BrowsingDataRemover* remover = context()->GetBrowsingDataRemover();
+    remover->RemoveAndReply(
         *begin, base::Time::Max(), mask,
         BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB,
-        new RemovalWaiter(base::BindOnce(
+        new RemovalWaiter(remover, base::BindOnce(
             [](base::WeakPtr<SettingsHandler> self, std::string id, bool ok) {
               if (self) {
                 self->ResolveJavascriptCallback(base::Value(id),

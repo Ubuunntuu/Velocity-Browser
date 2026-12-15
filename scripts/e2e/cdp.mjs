@@ -44,6 +44,7 @@ export async function attachPage(cdp) {
                                      {targetId: page.targetId, flatten: true});
   const tab = {
     targetId: page.targetId,
+    sessionId,
     eval: async (expression) => {
       const r = await cdp.send('Runtime.evaluate',
           {expression, awaitPromise: true, returnByValue: true}, sessionId);

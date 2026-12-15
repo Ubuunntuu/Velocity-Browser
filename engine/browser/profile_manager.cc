@@ -1,4 +1,5 @@
 #include "velocity/browser/profile_manager.h"
+#include "velocity/browser/privacy_cleanup.h"
 #include "velocity/browser/secure_dns.h"
 
 #include <algorithm>
@@ -168,6 +169,7 @@ VelocityBrowserContext* ProfileManager::GetOrLoad(std::string_view dir) {
       user_data_dir_.Append(dir), /*off_the_record=*/false, os_crypt_);
   auto* raw = context.get();
   loaded_[std::string(dir)] = std::move(context);
+  WatchCleanup(raw, std::string(dir));
   return raw;
 }
 
@@ -177,6 +179,17 @@ VelocityBrowserContext* ProfileManager::GetOrCreatePrivate(
   auto& slot = private_[parent];
   if (!slot) slot = VelocityBrowserContext::CreatePrivate(parent);
   return slot.get();
+}
+
+std::vector<VelocityBrowserContext*> ProfileManager::LoadedProfiles() {
+  std::vector<VelocityBrowserContext*> out;
+  for (auto& [dir, ctx] : loaded_) out.push_back(ctx.get());
+  return out;
+}
+
+VelocityBrowserContext* ProfileManager::LoadedProfile(std::string_view dir) {
+  auto it = loaded_.find(std::string(dir));
+  return it == loaded_.end() ? nullptr : it->second.get();
 }
 
 VelocityBrowserContext* ProfileManager::AnyLoadedProfile() {
@@ -207,8 +220,10 @@ void OpenWindows(VelocityBrowserContext* context,
 }
 
 bool WantsRestore(VelocityBrowserContext* context) {
+  // Clearing history on close means the open tabs don't come back either.
   return context->session_store() &&
-         context->prefs()->GetString(prefs::kStartup) == "restore";
+         context->prefs()->GetString(prefs::kStartup) == "restore" &&
+         !context->prefs()->GetBoolean(prefs::kClearHistoryOnExit);
 }
 
 }  // namespace
@@ -277,11 +292,31 @@ void ProfileManager::OpenProfile(std::string_view dir_view, const GURL& url) {
               self->loaded_[dir] = std::make_unique<VelocityBrowserContext>(
                   path, /*off_the_record=*/false, self->os_crypt_,
                   /*load_async=*/true);
+              self->WatchCleanup(self->loaded_[dir].get(), dir);
             }
             self->loaded_[dir]->RunWhenReady(
                 base::BindOnce(open, self, dir, url));
           },
           weak_factory_.GetWeakPtr(), dir, path, url, open));
+}
+
+void ProfileManager::WatchCleanup(VelocityBrowserContext* context,
+                                  std::string dir) {
+  // Once its settings are loaded, as a task (never mid-construction or
+  // before the main loop runs).
+  context->RunWhenReady(base::BindOnce(
+      [](base::WeakPtr<ProfileManager> self, std::string dir) {
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE,
+            base::BindOnce(
+                [](base::WeakPtr<ProfileManager> self, std::string dir) {
+                  if (!self) return;
+                  if (VelocityBrowserContext* c = self->LoadedProfile(dir))
+                    OnProfileReady(c);
+                },
+                self, std::move(dir)));
+      },
+      weak_factory_.GetWeakPtr(), std::move(dir)));
 }
 
 std::string ProfileManager::last_used_dir() const {

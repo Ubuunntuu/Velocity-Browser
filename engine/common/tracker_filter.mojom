@@ -10,9 +10,16 @@ interface TrackerFilter {
   // = no list yet (nothing is blocked).
   SetList(mojo_base.mojom.ReadOnlySharedMemoryRegion? index);
 
-  // Blocking on/off for this process's profile, and the sites (registrable
-  // domains of the top-level page) where the user allowed trackers.
-  SetPolicy(bool enabled, array<string> allowed_sites);
+  // The ad index (velocity/common/ad_index.h: a subresource_filter
+  // IndexedRuleset built from EasyList) and its checksum, read-only. Null =
+  // no list yet.
+  SetAdList(mojo_base.mojom.ReadOnlySharedMemoryRegion? index,
+            int32 checksum);
+
+  // Tracker and ad blocking on/off for this process's profile, and the
+  // sites (registrable domains of the top-level page) where the user turned
+  // blocking off (both kinds).
+  SetPolicy(bool block_trackers, bool block_ads, array<string> allowed_sites);
 
   // Learned trackers (registrable domains), blocked when they are neither
   // the page's site nor the site of the frame making the request (so a

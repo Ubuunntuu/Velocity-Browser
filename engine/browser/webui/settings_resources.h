@@ -107,7 +107,54 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
   </section>
 
   <section data-page="privacy">
+    <h2>Privacy level</h2>
+    <p class="hint">Sets the options below together. Changing any of them
+      yourself makes it Custom. No setting makes you anonymous.</p>
+    <div class="choices" role="radiogroup" aria-label="Privacy level">
+      <label><input type="radio" name="privacy_level" value="standard">
+        <span>Standard<small>Blocks trackers, ads, third-party cookies and
+          dangerous sites; HTTPS-only; encrypted DNS when possible. Sites work
+          normally.</small></span></label>
+      <label><input type="radio" name="privacy_level" value="strict">
+        <span>Strict<small>Also: DNS is always encrypted, sites can't ask for
+          your location, notifications, motion sensors or MIDI, and the cache
+          is cleared when VELOCITY closes. May break: hotel and airport
+          Wi-Fi sign-in pages; sites that need location or notifications
+          (allow them per site in Site permissions).</small></span></label>
+      <label><input type="radio" name="privacy_level" value="maximum">
+        <span>Maximum<small>Also: cookies, site data, history and the
+          download list are cleared when VELOCITY closes, and tabs aren't
+          restored. You'll be signed out of every site each time you close
+          VELOCITY.</small></span></label>
+      <label><input type="radio" name="privacy_level" value="custom" disabled>
+        <span>Custom<small>Your own mix of the options below.</small></span></label>
+    </div>
+    <p id="privacy-level-note" class="hint" hidden></p>
+
+    <h2>Clear when VELOCITY closes</h2>
+    <p class="hint">If VELOCITY crashes before it finishes, it's done the next
+      time it starts, before any page loads.</p>
+    <div class="checks">
+      <label><input type="checkbox" id="clear_history_on_exit">
+        <span>History<small>Also recently closed tabs, and tabs aren't
+          restored</small></span></label>
+      <label><input type="checkbox" id="clear_cookies_on_exit">
+        <span>Cookies and site data<small>Signs you out of sites</small></span></label>
+      <label><input type="checkbox" id="clear_cache_on_exit">
+        <span>Cached images and files</span></label>
+      <label><input type="checkbox" id="clear_downloads_on_exit">
+        <span>Download list<small>The files themselves stay</small></span></label>
+    </div>
+    <div class="sub">Keep history for</div>
+    <div class="choices inline" role="radiogroup" aria-label="Keep history for">
+      <label><input type="radio" name="history_days" value="1"> 1 day</label>
+      <label><input type="radio" name="history_days" value="7"> 1 week</label>
+      <label><input type="radio" name="history_days" value="30"> 30 days</label>
+      <label><input type="radio" name="history_days" value="0"> 90 days</label>
+    </div>
+
     <h2>Privacy</h2>
+    <button id="open-security" type="button">Open the security center</button>
     <label class="toggle"><input type="checkbox" id="https_only">
       <span>HTTPS-only mode<small>Load sites securely and warn before
         connecting to one that isn't</small></span></label>
@@ -118,6 +165,16 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <span>Block trackers<small>Stops known tracking scripts and pixels
         from other companies (EasyPrivacy list). Turn it off for a single
         site with the shield button in the toolbar</small></span></label>
+    <label class="toggle"><input type="checkbox" id="warn_dangerous_sites">
+      <span>Warn about dangerous sites<small>Shows a warning before known
+        phishing, malware and scam sites, and holds downloads from them.
+        Pages are checked on your computer against public lists; nothing
+        about your browsing is sent anywhere</small></span></label>
+    <label class="toggle"><input type="checkbox" id="block_ads">
+      <span>Block ads<small>Blocks ads, hides leftover ad boxes and stops
+        common anti-adblock tricks (EasyList and uBlock Origin's lists).
+        Mutes Spotify's web player during audio ads. The shield button
+        turns this off for a site too</small></span></label>
     <label class="toggle"><input type="checkbox" id="reduce_fingerprinting">
       <span>Reduce fingerprinting<small>Video calls and other WebRTC pages
         only see the network connection you browse with, not your others
@@ -300,6 +357,29 @@ function send(message, ...args) {
 }
 
 // `numeric`: the setting is a number (radio values are strings in HTML).
+// The level is worked out from the settings, so after any change here
+// (a level or a single option) the page reloads its state.
+function setupPrivacyLevel(s) {
+  for (const input of document.querySelectorAll('input[name="privacy_level"]')) {
+    input.checked = input.value === s.privacy_level;
+    input.addEventListener('change', async () => {
+      if (!input.checked || input.value === 'custom') return;
+      await send('setPrivacyLevel', input.value);
+      location.reload();
+    });
+  }
+  const note = document.getElementById('privacy-level-note');
+  note.hidden = s.privacy_level !== 'custom';
+  note.textContent = 'Custom: your options differ from every level. Pick a level to reset them.';
+}
+
+async function refreshPrivacyLevel() {
+  const s = await send('get');
+  for (const input of document.querySelectorAll('input[name="privacy_level"]'))
+    input.checked = input.value === s.privacy_level;
+  document.getElementById('privacy-level-note').hidden = s.privacy_level !== 'custom';
+}
+
 function radioGroup(name, value, numeric = false, onChange = null) {
   for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
     input.checked = input.value === String(value);
@@ -466,12 +546,18 @@ async function init() {
   renderLearned(s.learned_trackers);
   send('sitePermissions').then(renderPermissions);
   setupDns(s);
+  setupPrivacyLevel(s);
+  radioGroup('history_days', s.history_days, true);
   for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers',
+                   'block_ads', 'warn_dangerous_sites', 'clear_history_on_exit',
+                   'clear_cookies_on_exit', 'clear_cache_on_exit',
+                   'clear_downloads_on_exit',
                    'reduce_fingerprinting', 'randomize_fingerprints',
                    'learn_trackers']) {
     const box = document.getElementById(key);
     box.checked = s[key];
-    box.addEventListener('change', () => send('set', key, box.checked));
+    box.addEventListener('change', () =>
+        send('set', key, box.checked).then(refreshPrivacyLevel));
   }
 
   const bar = document.getElementById('show_bookmarks_bar');
@@ -521,6 +607,8 @@ document.getElementById('open-newtab')
     .addEventListener('click', () => send('openPage', 'newtab'));
 document.getElementById('open-site-data')
     .addEventListener('click', () => send('openPage', 'site-data'));
+document.getElementById('open-security')
+    .addEventListener('click', () => send('openPage', 'security'));
 document.getElementById('open-gpu')
     .addEventListener('click', () => send('openPage', 'gpu'));
 

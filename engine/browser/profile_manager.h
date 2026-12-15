@@ -62,6 +62,12 @@ class ProfileManager {
   // Some loaded regular profile (for browser-wide downloads that send no
   // cookies, like filter lists); null if none is loaded yet.
   VelocityBrowserContext* AnyLoadedProfile();
+  // Regular (not private) profiles currently loaded, and one by folder.
+  std::vector<VelocityBrowserContext*> LoadedProfiles();
+  VelocityBrowserContext* LoadedProfile(std::string_view dir);
+  base::WeakPtr<ProfileManager> GetWeakPtr() {
+    return weak_factory_.GetWeakPtr();
+  }
   // Browser-wide settings ("<user data>/Local State").
   PrefService* local_state() { return local_state_.get(); }
   // Null if `parent` has no private windows open.
@@ -97,6 +103,7 @@ class ProfileManager {
   void Save();
   void NotifyChanged();
   void FinishDelete(std::string dir);
+  void WatchCleanup(VelocityBrowserContext* context, std::string dir);
   void DeleteFolderInBackground(std::string dir);
 
   base::FilePath user_data_dir_;

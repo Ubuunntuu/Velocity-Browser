@@ -7,6 +7,7 @@
 #include "base/memory/raw_ptr.h"
 #include "content/public/browser/browser_context.h"
 
+class CookieEncryptionProviderImpl;
 class PrefService;
 namespace bookmarks { class BookmarkModel; }
 namespace history { class HistoryService; }
@@ -87,6 +88,11 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Open windows/tabs, saved continuously for restore after restart or
   // crash. Null for off-the-record profiles.
   SessionStore* session_store() { return session_store_.get(); }
+  // Encrypts the on-disk cookie database with the desktop keyring (null
+  // for private profiles, whose cookies never touch disk).
+  CookieEncryptionProviderImpl* cookie_encryption() {
+    return cookie_encryption_.get();
+  }
 
  private:
   base::FilePath path_;
@@ -99,6 +105,7 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<SessionStore> session_store_;
   std::unique_ptr<SitePermissions> site_permissions_;
   std::unique_ptr<VelocityNotificationService> notification_service_;
+  std::unique_ptr<CookieEncryptionProviderImpl> cookie_encryption_;
   bool destroying_ = false;
 };
 

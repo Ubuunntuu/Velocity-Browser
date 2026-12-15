@@ -157,3 +157,44 @@
   behind (~200 MB per run; 297 had piled up, ~11 GB).
 - PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the
   real desktop; noted, and the stock-Chromium comparison re-run.
+- Ad blocking with EasyList (on by default; Settings › Privacy › Block
+  ads), using Chromium's own filter-list parser and subresource-filter
+  matcher, so full Adblock syntax works (paths, wildcards, $third-party,
+  $image/$script/..., $domain=, @@ exceptions). Ad requests are stopped
+  inside the page process; ad iframes are blocked in the browser and
+  collapsed. The index is cached next to the list, so launches don't
+  re-parse it. The toolbar shield now turns trackers and ads off together
+  for a site. Element-hiding (##) rules aren't applied yet.
+- Tracker and ad lists share one updater (download every 4 days without
+  cookies, reject broken lists, index off the UI thread).
+- Element hiding: EasyList/uBlock Origin "##" rules hide ad boxes and
+  leftovers (site rules at once; generic rules only for names the page
+  uses, uBlock-style, scanned in short slices). Pages can't see or undo it.
+- uBlock Origin's filter lists (filters, privacy, badware, quick fixes,
+  unbreak) alongside EasyList, combined into one cached index.
+- Scriptlets: VELOCITY's own versions of uBlock Origin's common data-only
+  scriptlets (abort-on-property-read, set-constant, json-prune, ...), run
+  before page scripts. "trusted-*" scriptlets are never run.
+- Spotify web player is muted during audio ads.
+- Dangerous-site warnings: known phishing, malware and scam sites get a
+  full-page warning instead of loading (public lists, checked locally,
+  refreshed every 12 hours); downloads from them wait for Keep/Discard.
+  Settings › Privacy & security › Warn about dangerous sites.
+- Privacy levels (Standard / Strict / Maximum / Custom), each explaining
+  what it changes and what may break.
+- Automatic cleanup: clear history, cookies, cache and/or the download
+  list when VELOCITY closes (finished at next start after a crash), and
+  keep history for 1 day to 90 days.
+- Fixed: cookies and the cache were never saved, so every restart signed
+  you out of all sites. Cookies are now kept on disk, encrypted with the
+  desktop keyring, like Chrome.
+- Fixed: clearing cookies or cache from Settings could crash developer
+  builds.
+- Security center (velocity://security): what protects you right now and
+  what VELOCITY blocked recently (dangerous sites, certificate errors,
+  HTTPS warnings, held downloads). Hosts only, cleared with history.
+- Certificate Transparency enforced like in Chrome (certificates must be
+  publicly logged), using the log list shipped with Chromium.
+- Security test suite (sandbox, site isolation, file:// and chrome:// out
+  of reach, no privileged APIs in pages, certificate errors, refused
+  switches, profile file permissions) and THREAT_MODEL.md.

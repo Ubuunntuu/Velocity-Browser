@@ -42,6 +42,22 @@ inline constexpr char kHttpsOnly[] = "velocity.https_only";
 inline constexpr char kBlockThirdPartyCookies[] =
     "velocity.block_third_party_cookies";
 inline constexpr char kBlockTrackers[] = "velocity.block_trackers";
+// Automatic cleanup (privacy_cleanup.h): what's cleared when VELOCITY
+// closes, and how many days of history to keep (0 = Chromium's 90).
+inline constexpr char kClearHistoryOnExit[] = "velocity.clear_history_on_exit";
+inline constexpr char kClearCookiesOnExit[] = "velocity.clear_cookies_on_exit";
+inline constexpr char kClearCacheOnExit[] = "velocity.clear_cache_on_exit";
+inline constexpr char kClearDownloadsOnExit[] =
+    "velocity.clear_downloads_on_exit";
+inline constexpr char kHistoryDays[] = "velocity.history_days";
+// Internal (never settable from Settings): an exit cleanup was due and
+// hasn't finished yet — VELOCITY crashed or was killed; done at next start.
+inline constexpr char kCleanupPending[] = "velocity.cleanup_pending";
+// Full-page warning before known phishing/malware/scam sites and dangerous
+// marks on their downloads (threat_protection.h). On by default.
+inline constexpr char kWarnDangerousSites[] = "velocity.warn_dangerous_sites";
+// Ad blocking with EasyList (ad_index.h). On by default.
+inline constexpr char kBlockAds[] = "velocity.block_ads";
 // WebRTC limited to the default route (fingerprinting.h). On by default.
 inline constexpr char kReduceFingerprinting[] =
     "velocity.reduce_fingerprinting";

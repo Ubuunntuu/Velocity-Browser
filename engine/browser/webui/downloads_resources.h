@@ -122,9 +122,11 @@ function card(d) {
   const actions = el('div', 'actions');
 
   if (d.state === 'dangerous') {
-    c.append(el('div', 'warn',
-        'This type of file can run programs on your computer. ' +
-        'Only keep it if you trust ' + host(d.url) + '.'));
+    c.append(el('div', 'warn', d.danger === 'url'
+        ? host(d.url) + ' is listed as a malware or scam site. This file ' +
+          'is very likely to harm your computer.'
+        : 'This type of file can run programs on your computer. ' +
+          'Only keep it if you trust ' + host(d.url) + '.'));
     actions.append(button('Discard', 'discard', d.guid, 'primary'),
                    button('Keep anyway', 'keep', d.guid, 'bad'));
   } else if (d.state === 'in_progress' || d.state === 'paused') {

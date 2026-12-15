@@ -21,6 +21,8 @@ constexpr Page kPages[] = {
     {"profiles", "profiles"},       {"performance", "performance"},
     {"gpu", "velocity-gpu"},
     {"not-secure", "velocity-not-secure"},
+    {"dangerous", "velocity-dangerous"},
+    {"security", "velocity-security"},
     {"site-data", "site-data"},
     {"newtab", "newtab"},
 };

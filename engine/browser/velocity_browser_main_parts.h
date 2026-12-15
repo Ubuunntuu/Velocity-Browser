@@ -12,6 +12,7 @@ namespace wm { class WMState; }
 
 namespace velocity {
 class PerformanceController;
+class ThreatProtection;
 class TrackerBlocker;
 class VelocityPermissionsClient;
 class DesktopNotifications;
@@ -38,6 +39,7 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<ProfileManager> profiles_;
   std::unique_ptr<PerformanceController> performance_;
   std::unique_ptr<TrackerBlocker> trackers_;
+  std::unique_ptr<ThreatProtection> threats_;
   // Global for //components/permissions; outlives every profile.
   std::unique_ptr<VelocityPermissionsClient> permissions_client_;
   // Desktop notification service connection (browser-wide).

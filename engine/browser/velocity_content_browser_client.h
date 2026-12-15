@@ -26,6 +26,19 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
       cert_verifier::mojom::CertVerifierCreationParams*
           cert_verifier_creation_params) override;
   // HTTPS-only mode.
+  void OnNetworkServiceCreated(
+      network::mojom::NetworkService* network_service) override;
+  // Certificate errors are always refused (no way past them); they're
+  // recorded for the security center.
+  void AllowCertificateError(
+      content::WebContents* web_contents,
+      int cert_error,
+      const net::SSLInfo& ssl_info,
+      const GURL& request_url,
+      bool is_primary_main_frame_request,
+      bool strict_enforcement,
+      base::OnceCallback<void(content::CertificateRequestResultType)> callback)
+      override;
   void CreateThrottlesForNavigation(
       content::NavigationThrottleRegistry& registry) override;
 #if defined(VELOCITY_TEST_AUTOMATION)

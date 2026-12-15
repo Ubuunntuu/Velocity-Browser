@@ -172,6 +172,12 @@ say how much of it PGO alone is worth. The remaining 17% gap is not
 explained yet; the build flags of Google's official binary beyond PGO are
 the next thing to compare.
 
+### Ad blocking cost (2026-12-15, developer build)
+Six real lists (EasyList + 5 uBlock Origin lists, 3.3 MB of text):
+- Index (58,023 URL rules, 25,773 hiding rules) built and shared ~0.5 s after launch on a fresh profile (thread pool, not the UI thread); later launches load the 5.4 MB cache instead
+- Element hiding on a synthetic 8,004-element page (4,000 ids, 600 class names): first scan 12 ms total, split into ≤4 ms slices; rescans 3.5–4.9 ms (attribute values already seen are skipped)
+- Why not one big stylesheet: injecting EasyList's 13.6k generic selectors as CSS cost 43–106 ms per page plus ~19 ms per later DOM change on a 3,000-element page
+
 ## Known levers (not yet measured)
 - **Spare renderer**: Chromium pre-starts one renderer so the
   next navigation is faster. Trading that off is a measured decision for

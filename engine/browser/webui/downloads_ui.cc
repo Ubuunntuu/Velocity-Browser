@@ -17,6 +17,7 @@
 #include "content/public/common/url_constants.h"
 #include "services/network/public/mojom/content_security_policy.mojom.h"
 #include "velocity/browser/velocity_download_manager_delegate.h"
+#include "velocity/browser/security_log.h"
 #include "velocity/browser/webui/downloads_resources.h"
 
 namespace velocity {
@@ -90,6 +91,10 @@ class DownloadsHandler : public content::WebUIMessageHandler {
       d.Set("name", item->GetFileNameToReportUser().value());
       d.Set("url", item->GetURL().spec());
       d.Set("state", StateName(*item));
+      d.Set("danger", item->GetDangerType() ==
+                              download::DOWNLOAD_DANGER_TYPE_DANGEROUS_URL
+                          ? "url"
+                          : "file");
       // Byte counts as doubles: JS numbers are exact up to 2^53.
       d.Set("received", static_cast<double>(item->GetReceivedBytes()));
       d.Set("total", static_cast<double>(item->GetTotalBytes()));
@@ -116,6 +121,8 @@ class DownloadsHandler : public content::WebUIMessageHandler {
       } else if (action == "cancel" && in_progress) {
         item->Cancel(/*user_cancel=*/true);
       } else if (action == "keep" && item->IsDangerous() && in_progress) {
+        SecurityLog::Record(web_ui()->GetWebContents()->GetBrowserContext(),
+                            SecurityEvent::kDownloadKept, item->GetURL());
         item->ValidateDangerousDownload();
       } else if (action == "discard" && item->IsDangerous()) {
         item->Remove();  // cancels and deletes the partial file
