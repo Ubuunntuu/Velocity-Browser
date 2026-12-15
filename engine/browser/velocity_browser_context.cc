@@ -14,6 +14,7 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/zoom_level_delegate.h"
+#include "velocity/browser/notifications/velocity_notification_service.h"
 #include "velocity/browser/permissions/site_permissions.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/session_store.h"
@@ -102,6 +103,7 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();
   ShutdownStoragePartitions();
+  notification_service_.reset();  // closes its desktop notifications
   site_permissions_.reset();  // before prefs_ (its settings) go away
 }
 
@@ -144,8 +146,15 @@ content::BrowserPluginGuestManager* VelocityBrowserContext::GetGuestManager() {
 }
 storage::SpecialStoragePolicy*
 VelocityBrowserContext::GetSpecialStoragePolicy() { return nullptr; }
+// Web notifications as desktop notifications; private profiles get none
+// (their notification permission is always denied).
 content::PlatformNotificationService*
-VelocityBrowserContext::GetPlatformNotificationService() { return nullptr; }
+VelocityBrowserContext::GetPlatformNotificationService() {
+  if (off_the_record_ || destroying_) return nullptr;
+  if (!notification_service_)
+    notification_service_ = std::make_unique<VelocityNotificationService>(this);
+  return notification_service_.get();
+}
 content::PushMessagingService*
 VelocityBrowserContext::GetPushMessagingService() { return nullptr; }
 content::StorageNotificationService*

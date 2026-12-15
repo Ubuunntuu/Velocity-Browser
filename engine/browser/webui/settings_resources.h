@@ -344,7 +344,7 @@ function setupDns(s) {
 // Site permissions ---------------------------------------------------------
 const PERMS = {camera: 'Camera', microphone: 'Microphone', location: 'Location',
                clipboard: 'Read your clipboard', sensors: 'Motion sensors',
-               midi: 'MIDI devices'};
+               midi: 'MIDI devices', notifications: 'Notifications'};
 function permSelect(value, options, onChange, label) {
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', label);

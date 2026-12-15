@@ -15,6 +15,7 @@ namespace os_crypt_async { class OSCryptAsync; }
 namespace velocity {
 
 class SitePermissions;
+class VelocityNotificationService;
 
 class SessionStore;
 class VelocityDownloadManagerDelegate;
@@ -97,6 +98,7 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;
   std::unique_ptr<SessionStore> session_store_;
   std::unique_ptr<SitePermissions> site_permissions_;
+  std::unique_ptr<VelocityNotificationService> notification_service_;
   bool destroying_ = false;
 };
 

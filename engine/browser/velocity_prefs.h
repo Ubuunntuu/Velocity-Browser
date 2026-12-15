@@ -21,6 +21,9 @@ inline constexpr char kWebsiteAppearance[] =
 inline constexpr char kShowBookmarksBar[] = "velocity.show_bookmarks_bar";
 // New tabs: "velocity" (velocity://newtab) or "blank".
 inline constexpr char kNewTabPage[] = "velocity.new_tab_page";
+// Last id handed to a service worker notification (unique across restarts).
+inline constexpr char kNextPersistentNotificationId[] =
+    "velocity.next_persistent_notification_id";
 // velocity://newtab customization (new_tab_page.h). Written only by that
 // page's handler, which validates every value.
 inline constexpr char kNtpBackground[] = "velocity.ntp.background";

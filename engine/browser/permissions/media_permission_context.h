@@ -16,6 +16,15 @@ class MediaPermissionContext
   ~MediaPermissionContext() override;
 };
 
+// Notifications: secure origins, normal profiles only (SitePermissions
+// doesn't create this context for private profiles, so they are denied).
+class NotificationPermissionContext
+    : public permissions::ContentSettingPermissionContextBase {
+ public:
+  explicit NotificationPermissionContext(content::BrowserContext* ctx);
+  ~NotificationPermissionContext() override;
+};
+
 }  // namespace velocity
 
 #endif  // VELOCITY_BROWSER_PERMISSIONS_MEDIA_PERMISSION_CONTEXT_H_

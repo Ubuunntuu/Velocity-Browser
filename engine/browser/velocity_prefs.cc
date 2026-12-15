@@ -32,6 +32,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kWebsiteAppearance, "dark");
   registry->RegisterBooleanPref(kShowBookmarksBar, true);
   registry->RegisterStringPref(kNewTabPage, "velocity");
+  registry->RegisterInt64Pref(kNextPersistentNotificationId, 0);
   registry->RegisterStringPref(kNtpBackground, "default");
   registry->RegisterStringPref(kNtpBackgroundImage, "");  // "png", "jpg"...
   registry->RegisterIntegerPref(kNtpBackgroundVersion, 0);

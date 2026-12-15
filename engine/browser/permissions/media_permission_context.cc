@@ -24,4 +24,13 @@ MediaPermissionContext::MediaPermissionContext(content::BrowserContext* ctx,
 
 MediaPermissionContext::~MediaPermissionContext() = default;
 
+NotificationPermissionContext::NotificationPermissionContext(
+    content::BrowserContext* ctx)
+    : permissions::ContentSettingPermissionContextBase(
+          ctx,
+          ContentSettingsType::NOTIFICATIONS,
+          network::mojom::PermissionsPolicyFeature::kNotFound) {}
+
+NotificationPermissionContext::~NotificationPermissionContext() = default;
+
 }  // namespace velocity

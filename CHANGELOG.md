@@ -149,8 +149,10 @@
 - Permission prompts: sites can ask for camera, microphone, location,
   clipboard, motion sensors and MIDI (bubble: Allow this time / Allow /
   Block); red dot on tabs using the camera or mic; Settings › Site
-  permissions. Built on Chromium's permission components. Notifications
-  and screen sharing stay off for now.
+  permissions. Built on Chromium's permission components. Screen sharing
+  stays off for now.
+- Web notifications as desktop notifications (D-Bus), naming the site;
+  clicks reach the page. Not in private windows; no push yet.
 - Test scripts stop the keyring/portal helpers each hidden session left
   behind (~200 MB per run; 297 had piled up, ~11 GB).
 - PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the

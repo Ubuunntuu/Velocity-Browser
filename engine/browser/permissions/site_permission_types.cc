@@ -11,6 +11,7 @@ constexpr SitePermissionType kTypes[] = {
     {"clipboard", ContentSettingsType::CLIPBOARD_READ_WRITE},
     {"sensors", ContentSettingsType::SENSORS},
     {"midi", ContentSettingsType::MIDI_SYSEX},
+    {"notifications", ContentSettingsType::NOTIFICATIONS},
 };
 
 }  // namespace

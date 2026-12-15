@@ -9,11 +9,13 @@ TEST(SitePermissionTypes, OnlyKnownNames) {
             SitePermissionTypeByName("camera"));
   EXPECT_EQ(ContentSettingsType::GEOLOCATION,
             SitePermissionTypeByName("location"));
-  for (const char* bad : {"", "Camera", "notifications", "cookies",
+  EXPECT_EQ(ContentSettingsType::NOTIFICATIONS,
+            SitePermissionTypeByName("notifications"));
+  for (const char* bad : {"", "Camera", "push", "cookies",
                           "javascript", "camera "}) {
     EXPECT_FALSE(SitePermissionTypeByName(bad)) << bad;
   }
-  EXPECT_EQ(6u, SitePermissionTypes().size());
+  EXPECT_EQ(7u, SitePermissionTypes().size());
 }
 
 }  // namespace velocity

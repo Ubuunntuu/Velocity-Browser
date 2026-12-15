@@ -76,6 +76,7 @@ class SitePermissions {
 
  private:
   raw_ptr<content::BrowserContext> ctx_;
+  bool off_the_record_;
   bool shut_down_ = false;
   scoped_refptr<HostContentSettingsMap> settings_map_;
   scoped_refptr<content_settings::CookieSettings> cookie_settings_;

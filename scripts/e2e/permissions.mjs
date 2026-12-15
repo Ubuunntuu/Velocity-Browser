@@ -66,13 +66,13 @@ try {
   const setSite = (type, value) =>
       settings(`send('setSitePermission', '${ORIGIN}', '${type}', '${value}')`);
 
-  await check('Sites can ask now (camera, mic, location: "prompt"; notifications still denied)', async () => {
+  await check('Sites can ask now (camera, mic, location, notifications: "prompt")', async () => {
     await site();
     const s = {};
     for (const n of ['camera', 'microphone', 'geolocation', 'notifications']) s[n] = await tab.eval(`query('${n}')`);
     expect(s.camera === 'prompt' && s.microphone === 'prompt' && s.geolocation === 'prompt',
            JSON.stringify(s));
-    expect(s.notifications === 'denied', `notifications ${s.notifications}`);
+    expect(s.notifications === 'prompt', `notifications ${s.notifications}`);
     return JSON.stringify(s);
   });
   await check('A camera request waits for the prompt (page stays responsive)', async () => {
@@ -119,7 +119,7 @@ try {
   await check('Settings refuses made-up permissions and values', async () => {
     const before = JSON.stringify(await settings(`send('sitePermissions')`));
     await tab.eval(`send('setSitePermission', 'javascript:alert(1)', 'camera', 'allow')`);
-    await tab.eval(`send('setSitePermission', '${ORIGIN}', 'notifications', 'allow')`);
+    await tab.eval(`send('setSitePermission', '${ORIGIN}', 'push', 'allow')`);
     await tab.eval(`send('setSitePermission', '${ORIGIN}', 'camera', 'sure')`);
     await tab.eval(`send('setDefaultPermission', 'camera', 'allow')`);
     const after = JSON.stringify(await tab.eval(`send('sitePermissions')`));

@@ -16,6 +16,7 @@
 #include "components/prefs/pref_service.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/notifications/desktop_notifications.h"
 #include "velocity/browser/permissions/velocity_permissions_client.h"
 #include "velocity/browser/shutdown_signals.h"
 #include "ui/base/clipboard/clipboard.h"
@@ -124,6 +125,7 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   performance_ = std::make_unique<PerformanceController>();
   // Before any profile: //components/permissions looks it up globally.
   permissions_client_ = std::make_unique<VelocityPermissionsClient>();
+  desktop_notifications_ = std::make_unique<DesktopNotifications>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
   // DNS-over-HTTPS from the start, before the first page's lookups.
   ApplySecureDns(profiles_->local_state());
@@ -190,6 +192,7 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
 #endif
   trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one
+  desktop_notifications_.reset();  // after the profiles' notifications closed
   performance_.reset();
   views_delegate_.reset();
   // Wayland: close the display connection while the message loop that

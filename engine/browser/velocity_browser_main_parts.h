@@ -14,6 +14,7 @@ namespace velocity {
 class PerformanceController;
 class TrackerBlocker;
 class VelocityPermissionsClient;
+class DesktopNotifications;
 class ProfileManager;
 
 class VelocityBrowserMainParts : public content::BrowserMainParts {
@@ -39,6 +40,8 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<TrackerBlocker> trackers_;
   // Global for //components/permissions; outlives every profile.
   std::unique_ptr<VelocityPermissionsClient> permissions_client_;
+  // Desktop notification service connection (browser-wide).
+  std::unique_ptr<DesktopNotifications> desktop_notifications_;
 };
 }  // namespace velocity
 #endif

@@ -56,7 +56,7 @@ class ClipboardDelegate : public permissions::ClipboardPermissionContextDelegate
 SitePermissions::SitePermissions(content::BrowserContext* ctx,
                                  PrefService* prefs,
                                  bool off_the_record)
-    : ctx_(ctx) {
+    : ctx_(ctx), off_the_record_(off_the_record) {
   settings_map_ = base::MakeRefCounted<HostContentSettingsMap>(
       prefs, off_the_record, /*store_last_modified=*/true,
       /*restore_session=*/false, /*should_record_metrics=*/false);
@@ -89,6 +89,10 @@ void SitePermissions::CreateManager() {
       std::make_unique<permissions::MidiPermissionContext>(ctx);
   contexts[ContentSettingsType::MIDI_SYSEX] =
       std::make_unique<permissions::MidiSysexPermissionContext>(ctx);
+  if (!off_the_record_) {
+    contexts[ContentSettingsType::NOTIFICATIONS] =
+        std::make_unique<NotificationPermissionContext>(ctx);
+  }
   contexts[ContentSettingsType::SENSORS] =
       std::make_unique<permissions::SensorPermissionContext>(ctx);
   manager_ = std::make_unique<permissions::PermissionManager>(
