@@ -14,6 +14,8 @@ namespace os_crypt_async { class OSCryptAsync; }
 
 namespace velocity {
 
+class SitePermissions;
+
 class SessionStore;
 class VelocityDownloadManagerDelegate;
 
@@ -71,6 +73,9 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Browsing history (SQLite "History" file in the profile dir). Null for
   // off-the-record profiles: private browsing never writes history.
   history::HistoryService* history_service() { return history_.get(); }
+  // Site permissions; created on first use, once preferences have loaded
+  // (null before that).
+  SitePermissions* site_permissions();
   // User settings ("<profile>/Preferences"; in memory when off the record).
   PrefService* prefs() { return parent_ ? parent_->prefs() : prefs_.get(); }
   // Bookmarks ("Bookmarks" file in the profile dir, loaded off the UI
@@ -91,6 +96,8 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
   std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;
   std::unique_ptr<SessionStore> session_store_;
+  std::unique_ptr<SitePermissions> site_permissions_;
+  bool destroying_ = false;
 };
 
 }  // namespace velocity

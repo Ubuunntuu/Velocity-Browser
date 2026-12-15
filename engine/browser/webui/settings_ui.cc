@@ -1,5 +1,7 @@
 #include "velocity/browser/webui/settings_ui.h"
 
+#include <map>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -31,7 +33,12 @@
 #include "velocity/browser/secure_dns.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_pattern.h"
 #include "velocity/browser/fingerprinting.h"
+#include "velocity/browser/permissions/site_permission_types.h"
+#include "velocity/browser/permissions/site_permissions.h"
 #include "velocity/browser/velocity_window.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/settings_resources.h"
@@ -84,6 +91,18 @@ class SettingsHandler : public content::WebUIMessageHandler {
         "setDns", base::BindRepeating(&SettingsHandler::HandleSetDns,
                                       base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "sitePermissions",
+        base::BindRepeating(&SettingsHandler::HandleGetSitePermissions,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "setSitePermission",
+        base::BindRepeating(&SettingsHandler::HandleSetSitePermission,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "setDefaultPermission",
+        base::BindRepeating(&SettingsHandler::HandleSetDefaultPermission,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "unlearnTracker",
         base::BindRepeating(&SettingsHandler::HandleUnlearnTracker,
                             base::Unretained(this)));
@@ -133,6 +152,100 @@ class SettingsHandler : public content::WebUIMessageHandler {
       ApplySecureDns(pm->local_state());
     }
     ResolveJavascriptCallback(args[0], base::Value(ok));
+  }
+
+  HostContentSettingsMap* PermissionMap() {
+    SitePermissions* p = SitePermissions::For(context()->original());
+    return p ? p->settings_map() : nullptr;
+  }
+
+  // -> {defaults: {camera: "ask"|"block", ...},
+  //     sites: [{origin, settings: {camera: "allow"|"block", ...}}]}
+  base::Value SitePermissionsState() {
+    base::DictValue out;
+    base::DictValue defaults;
+    std::map<std::string, base::DictValue> sites;
+    if (HostContentSettingsMap* map = PermissionMap()) {
+      for (const SitePermissionType& t : SitePermissionTypes()) {
+        defaults.Set(t.name, map->GetDefaultContentSetting(t.type) ==
+                                     CONTENT_SETTING_BLOCK
+                                 ? "block"
+                                 : "ask");
+        for (const ContentSettingPatternSource& e :
+             map->GetSettingsForOneType(t.type)) {
+          // Only the user's own choices (not defaults or policies).
+          if (e.source != content_settings::mojom::ProviderType::kPrefProvider ||
+              e.primary_pattern.MatchesAllHosts()) {
+            continue;
+          }
+          const ContentSetting setting = e.GetContentSetting();
+          if (setting != CONTENT_SETTING_ALLOW &&
+              setting != CONTENT_SETTING_BLOCK) {
+            continue;
+          }
+          sites[e.primary_pattern.ToString()].Set(
+              t.name, setting == CONTENT_SETTING_ALLOW ? "allow" : "block");
+        }
+      }
+    }
+    base::ListValue list;
+    for (auto& [origin, settings] : sites) {
+      base::DictValue site;
+      site.Set("origin", origin);
+      site.Set("settings", std::move(settings));
+      list.Append(std::move(site));
+    }
+    out.Set("defaults", std::move(defaults));
+    out.Set("sites", std::move(list));
+    return base::Value(std::move(out));
+  }
+
+  // args: [callbackId]
+  void HandleGetSitePermissions(const base::ListValue& args) {
+    if (args.size() != 1 || !args[0].is_string()) return;
+    AllowJavascript();
+    ResolveJavascriptCallback(args[0], SitePermissionsState());
+  }
+
+  // args: [callbackId, origin, type, "allow"|"block"|"default"]
+  void HandleSetSitePermission(const base::ListValue& args) {
+    if (args.size() != 4 || !args[0].is_string() || !args[1].is_string() ||
+        !args[2].is_string() || !args[3].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    const GURL origin(args[1].GetString());
+    const std::optional<ContentSettingsType> type =
+        SitePermissionTypeByName(args[2].GetString());
+    const std::string& value = args[3].GetString();
+    HostContentSettingsMap* map = PermissionMap();
+    if (map && type && origin.is_valid() && origin.SchemeIsHTTPOrHTTPS() &&
+        (value == "allow" || value == "block" || value == "default")) {
+      map->SetContentSettingDefaultScope(
+          origin, origin, *type,
+          value == "allow"   ? CONTENT_SETTING_ALLOW
+          : value == "block" ? CONTENT_SETTING_BLOCK
+                             : CONTENT_SETTING_DEFAULT);
+    }
+    ResolveJavascriptCallback(args[0], SitePermissionsState());
+  }
+
+  // args: [callbackId, type, "ask"|"block"]
+  void HandleSetDefaultPermission(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[1].is_string() ||
+        !args[2].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    const std::optional<ContentSettingsType> type =
+        SitePermissionTypeByName(args[1].GetString());
+    const std::string& value = args[2].GetString();
+    if (HostContentSettingsMap* map = PermissionMap();
+        map && type && (value == "ask" || value == "block")) {
+      map->SetDefaultContentSetting(
+          *type, value == "block" ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_ASK);
+    }
+    ResolveJavascriptCallback(args[0], SitePermissionsState());
   }
 
   // args: [callbackId, tracker | ""] -> remaining learned trackers.

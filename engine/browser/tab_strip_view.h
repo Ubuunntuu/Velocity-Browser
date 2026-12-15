@@ -60,6 +60,7 @@ struct TabInfo {
   uintptr_t id = 0;  // identity token only; never dereferenced
   bool paired = false;  // one half of the split screen
   bool suspended = false;  // memory freed; reloads when shown
+  bool capturing = false;  // using the camera or microphone right now
 };
 
 // Horizontal tab strip: one view per tab plus a "+" button. Tabs share the

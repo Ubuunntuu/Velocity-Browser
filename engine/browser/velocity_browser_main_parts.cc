@@ -16,6 +16,7 @@
 #include "components/prefs/pref_service.h"
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/session_store.h"
+#include "velocity/browser/permissions/velocity_permissions_client.h"
 #include "velocity/browser/shutdown_signals.h"
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/ozone/public/ozone_platform.h"
@@ -121,6 +122,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   MaybeStartTestAutomation(profile_dir, home.Append(".config/velocity"));
 #endif
   performance_ = std::make_unique<PerformanceController>();
+  // Before any profile: //components/permissions looks it up globally.
+  permissions_client_ = std::make_unique<VelocityPermissionsClient>();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
   // DNS-over-HTTPS from the start, before the first page's lookups.
   ApplySecureDns(profiles_->local_state());

@@ -109,6 +109,11 @@ class VelocityWindow : public content::WebContentsDelegate,
   };
   // Every tab of every workspace in the windows of `ctx`.
   static std::vector<TabStatus> TabsOf(content::BrowserContext* ctx);
+
+  // The window showing `contents` in its current workspace, or null.
+  static VelocityWindow* ForContents(const content::WebContents* contents);
+  // Where permission prompts point (the address bar).
+  views::View* permission_anchor();
   // Suspends `tab` now unless it is on screen or protected (audio, capture,
   // unsaved changes...). True if it was suspended.
   static bool SuspendNow(content::BrowserContext* ctx,
@@ -147,6 +152,15 @@ class VelocityWindow : public content::WebContentsDelegate,
   void ActivateContents(content::WebContents* contents) override;
   void NavigationStateChanged(content::WebContents* source,
                               content::InvalidateTypes changed) override;
+  // Camera / microphone (permission prompt via //components/permissions,
+  // device choice via //components/webrtc). Screen capture: not yet.
+  void RequestMediaAccessPermission(
+      content::WebContents* web_contents,
+      const content::MediaStreamRequest& request,
+      content::MediaResponseCallback callback) override;
+  bool CheckMediaAccessPermission(content::RenderFrameHost* render_frame_host,
+                                  const url::Origin& security_origin,
+                                  blink::mojom::MediaStreamType type) override;
   void LoadingStateChanged(content::WebContents* source,
                            bool should_show_loading_ui) override;
   void CloseContents(content::WebContents* source) override;

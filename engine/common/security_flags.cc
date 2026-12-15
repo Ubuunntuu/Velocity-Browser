@@ -14,6 +14,9 @@ constexpr const char* kForbidden[] = {
     "allow-running-insecure-content",
     "disable-features=IsolateOrigins",
     "single-process",
+    // Grants camera/microphone without asking (skips permission prompts).
+    "use-fake-ui-for-media-stream",
+    "auto-accept-camera-and-microphone-capture",
 };
 }  // namespace
 

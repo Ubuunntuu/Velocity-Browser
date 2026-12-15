@@ -24,6 +24,7 @@
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/gfx/color_utils.h"
+#include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/throbber.h"
@@ -35,6 +36,28 @@ namespace velocity {
 namespace {
 
 constexpr float kTabRadius = 8.0f;
+
+// Red dot: this tab is using the camera or microphone right now.
+class RecordingDot : public views::View {
+  METADATA_HEADER(RecordingDot, views::View)
+
+ public:
+  RecordingDot() {
+    SetPreferredSize(gfx::Size(10, 10));
+    SetTooltipText(u"Using your camera or microphone");
+    GetViewAccessibility().SetRole(ax::mojom::Role::kImage);
+    GetViewAccessibility().SetName(u"Using your camera or microphone");
+  }
+  void OnPaint(gfx::Canvas* canvas) override {
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(SkColorSetRGB(0xff, 0x45, 0x45));
+    canvas->DrawCircle(GetLocalBounds().CenterPoint(), 4, flags);
+  }
+};
+
+BEGIN_METADATA(RecordingDot)
+END_METADATA
 
 // One tab: title (elided) + close button. Left click selects, middle click
 // closes. Updated in place when its title/state changes.
@@ -53,6 +76,9 @@ class TabView : public views::View {
     // Spinner shown only while the tab loads (animates only while running).
     throbber_ = AddChildView(std::make_unique<views::Throbber>(/*diameter=*/14));
     throbber_->SetVisible(false);
+
+    recording_ = AddChildView(std::make_unique<RecordingDot>());
+    recording_->SetVisible(false);
 
     title_ = AddChildView(std::make_unique<views::Label>());
     title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
@@ -76,6 +102,8 @@ class TabView : public views::View {
       throbber_->SetVisible(info.loading);
       info.loading ? throbber_->Start() : throbber_->Stop();
     }
+    if (recording_->GetVisible() != info.capturing)
+      recording_->SetVisible(info.capturing);
     if (title_->GetText() != title) {
       title_->SetText(title);
       title_->SetTooltipText(title);
@@ -212,6 +240,7 @@ class TabView : public views::View {
   size_t index_;
   const uintptr_t id_;  // the tab this view belongs to, for its whole life
   raw_ptr<views::Throbber> throbber_ = nullptr;
+  raw_ptr<views::View> recording_ = nullptr;
   raw_ptr<views::Label> title_ = nullptr;
   raw_ptr<views::ImageButton> close_ = nullptr;
   bool active_ = false;

@@ -100,9 +100,10 @@ const browser = spawn(BIN, [
   `--user-data-dir=${PROFILE}`, '--velocity-test-automation-port=0',
   '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
 let log = '';
-browser.stderr.on('data', (d) => { log += d; });
+browser.stderr.on('data', (d) => { log += d; if (process.env.VELOCITY_E2E_LOG) fs.appendFileSync(process.env.VELOCITY_E2E_LOG, d); });
 
 async function check(name, fn) {
+  console.error('>> ' + name);
   try {
     const detail = await fn();
     results.push({name, ok: true, detail});

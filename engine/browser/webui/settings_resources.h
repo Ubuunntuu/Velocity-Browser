@@ -165,6 +165,16 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
   </section>
 
   <section data-page="privacy">
+    <h2>Site permissions</h2>
+    <p class="hint">Sites ask before using these; your answers are listed
+      below. Private windows ask again and forget their answers.</p>
+    <div id="perm-defaults"></div>
+    <div class="sub">Sites with your answers</div>
+    <div id="perm-sites"></div>
+    <p id="perm-none" class="hint" hidden>No site has asked yet.</p>
+  </section>
+
+  <section data-page="privacy">
     <h2>Clear browsing data</h2>
     <div class="row">
       <label for="range">Time range</label>
@@ -261,6 +271,12 @@ button { margin: 10px 8px 0; padding: 7px 16px; border-radius: 999px;
 button:hover { background: #2a2e3a; }
 button.confirm { background: #3b1d22; border-color: #ff6b7d; color: #ff9aa6; }
 #clear-status { color: #8a8fa0; margin-left: 6px; }
+.perm-row { display: flex; align-items: center; gap: 12px; padding: 5px 8px; }
+.perm-row span { flex: 1; }
+.perm-site { border-top: 1px solid #262934; padding: 8px 0 4px; }
+.perm-site:first-child { border-top: 0; }
+.perm-origin { font-weight: 600; padding: 2px 8px 4px; word-break: break-all; }
+.perm-row button { margin: 0; padding: 3px 12px; font-size: 12px; }
 )CSS";
 
 // textContent/createElement only (Trusted Types enforced).
@@ -323,6 +339,63 @@ function setupDns(s) {
   }
   select.addEventListener('change', save);
   refresh();
+}
+
+// Site permissions ---------------------------------------------------------
+const PERMS = {camera: 'Camera', microphone: 'Microphone', location: 'Location',
+               clipboard: 'Read your clipboard', sensors: 'Motion sensors',
+               midi: 'MIDI devices'};
+function permSelect(value, options, onChange, label) {
+  const sel = document.createElement('select');
+  sel.setAttribute('aria-label', label);
+  for (const [v, text] of options) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = text; o.selected = v === value;
+    sel.append(o);
+  }
+  sel.addEventListener('change', () => onChange(sel.value));
+  return sel;
+}
+function renderPermissions(state) {
+  const defaults = document.getElementById('perm-defaults');
+  defaults.replaceChildren(...Object.entries(PERMS).map(([type, name]) => {
+    const row = document.createElement('div');
+    row.className = 'perm-row';
+    const label = document.createElement('span');
+    label.textContent = name;
+    row.append(label, permSelect(state.defaults[type],
+        [['ask', 'Ask first'], ['block', "Don't allow any site"]],
+        async (v) => renderPermissions(await send('setDefaultPermission', type, v)),
+        name + ' default'));
+    return row;
+  }));
+  const sites = document.getElementById('perm-sites');
+  document.getElementById('perm-none').hidden = state.sites.length > 0;
+  sites.replaceChildren(...state.sites.map((site) => {
+    const box = document.createElement('div');
+    box.className = 'perm-site';
+    const origin = document.createElement('div');
+    origin.className = 'perm-origin';
+    origin.textContent = site.origin;
+    box.append(origin);
+    for (const [type, value] of Object.entries(site.settings)) {
+      const row = document.createElement('div');
+      row.className = 'perm-row';
+      const label = document.createElement('span');
+      label.textContent = PERMS[type] ?? type;
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.textContent = 'Reset';
+      reset.setAttribute('aria-label', 'Reset ' + (PERMS[type] ?? type) + ' for ' + site.origin);
+      reset.addEventListener('click', async () =>
+          renderPermissions(await send('setSitePermission', site.origin, type, 'default')));
+      row.append(label, permSelect(value, [['allow', 'Allow'], ['block', 'Block']],
+          async (v) => renderPermissions(await send('setSitePermission', site.origin, type, v)),
+          (PERMS[type] ?? type) + ' for ' + site.origin), reset);
+      box.append(row);
+    }
+    return box;
+  }));
 }
 
 function renderLearned(list) {
@@ -391,6 +464,7 @@ async function init() {
 
   renderTrackerSites(s.tracker_allowed_sites);
   renderLearned(s.learned_trackers);
+  send('sitePermissions').then(renderPermissions);
   setupDns(s);
   for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers',
                    'reduce_fingerprinting', 'randomize_fingerprints',

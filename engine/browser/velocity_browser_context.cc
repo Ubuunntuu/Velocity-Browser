@@ -6,7 +6,7 @@
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/content/browser/history_database_helper.h"
 #include "components/prefs/json_pref_store.h"
-#include "components/prefs/pref_registry_simple.h"
+#include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/pref_service_factory.h"
 #include "components/history/core/browser/history_database_params.h"
@@ -14,6 +14,7 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/zoom_level_delegate.h"
+#include "velocity/browser/permissions/site_permissions.h"
 #include "velocity/browser/velocity_bookmark_client.h"
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
@@ -33,8 +34,11 @@ VelocityBrowserContext::VelocityBrowserContext(
   // once here. Later writes are batched onto a background sequence.
   if (!off_the_record_ && !load_async) base::CreateDirectory(path_);
   if (!off_the_record_) {
-    auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+    // Syncable only because //components/content_settings registers its
+    // prefs on that type; nothing is synced.
+    auto registry = base::MakeRefCounted<user_prefs::PrefRegistrySyncable>();
     prefs::RegisterProfilePrefs(registry.get());
+    SitePermissions::RegisterProfilePrefs(registry.get());
     PrefServiceFactory factory;
     factory.set_user_prefs(
         base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
@@ -80,6 +84,10 @@ std::unique_ptr<VelocityBrowserContext> VelocityBrowserContext::CreatePrivate(
 }
 
 VelocityBrowserContext::~VelocityBrowserContext() {
+  // From here on site_permissions() returns null: a late caller (a WebUI
+  // handler, a pref observer while prefs_ is being destroyed) must not
+  // build a new one on top of half-destroyed settings.
+  destroying_ = true;
   // The DownloadManager belongs to the BrowserContext base class and shuts
   // down in its destructor, after our members (including the delegate) are
   // already gone. Disconnect the delegate first so the manager never calls
@@ -94,6 +102,23 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   if (history_) history_->Shutdown();
   NotifyWillBeDestroyed();
   ShutdownStoragePartitions();
+  site_permissions_.reset();  // before prefs_ (its settings) go away
+}
+
+SitePermissions* VelocityBrowserContext::site_permissions() {
+  if (!site_permissions_ && !destroying_) {
+    PrefService* p = prefs();
+    if (!p || p->GetInitializationStatus() ==
+                  PrefService::INITIALIZATION_STATUS_WAITING) {
+      return nullptr;
+    }
+    site_permissions_ =
+        std::make_unique<SitePermissions>(this, p, off_the_record_);
+    // Only now: the manager asks for this profile's services while it is
+    // built (doing it in the constructor recursed forever).
+    site_permissions_->CreateManager();
+  }
+  return site_permissions_.get();
 }
 
 base::FilePath VelocityBrowserContext::GetPath() const { return path_; }
@@ -104,10 +129,8 @@ VelocityBrowserContext::CreateZoomLevelDelegate(const base::FilePath&) {
   return nullptr;
 }
 
-// Milestone 1: returning nullptr from the delegates below means content uses
-// its built-in safe default. In particular a null PermissionControllerDelegate
-// DENIES every permission (camera, mic, geolocation, notifications) — never
-// silently grants. Real delegates arrive in Phase 2/4/5 (see ROADMAP.md).
+// Returning nullptr from the delegates below means content uses its built-in
+// safe default (for permissions: deny), never a silent grant.
 content::DownloadManagerDelegate*
 VelocityBrowserContext::GetDownloadManagerDelegate() {
   if (!download_delegate_) {
@@ -129,8 +152,13 @@ content::StorageNotificationService*
 VelocityBrowserContext::GetStorageNotificationService() { return nullptr; }
 content::SSLHostStateDelegate*
 VelocityBrowserContext::GetSSLHostStateDelegate() { return nullptr; }
+// Chromium's permission manager (//components/permissions); requests with
+// no handler there are denied.
 content::PermissionControllerDelegate*
-VelocityBrowserContext::GetPermissionControllerDelegate() { return nullptr; }
+VelocityBrowserContext::GetPermissionControllerDelegate() {
+  SitePermissions* p = site_permissions();
+  return p ? p->controller_delegate() : nullptr;  // null = deny everything
+}
 content::ClientHintsControllerDelegate*
 VelocityBrowserContext::GetClientHintsControllerDelegate() { return nullptr; }
 content::BackgroundFetchDelegate*

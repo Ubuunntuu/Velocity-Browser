@@ -43,7 +43,20 @@
 #include "content/public/browser/page_navigator.h"
 #include "velocity/browser/crashed_page.h"
 #include "velocity/browser/fingerprinting.h"
+#include "base/no_destructor.h"
+#include "components/permissions/permission_request_manager.h"
+#include "components/webrtc/media_stream_devices_controller.h"
+#include "base/task/sequenced_task_runner.h"
+#include "content/public/browser/media_capture_devices.h"
+#include "content/public/browser/media_stream_request.h"
+#include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
+#include "content/public/browser/permission_controller.h"
+#include "content/public/browser/permission_descriptor_util.h"
+#include "content/public/browser/render_frame_host.h"
+#include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "velocity/browser/new_tab_page.h"
+#include "velocity/browser/permissions/capture_indicator.h"
+#include "velocity/browser/permissions/media_devices.h"
 #include "velocity/browser/tracker_learner_tab_helper.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/bubble_toggle.h"
@@ -805,6 +818,7 @@ content::WebContents* VelocityWindow::AddTab(
   contents->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(contents.get());
   ApplyFingerprintingDefenses(contents.get());  // popups made by Chromium
+  permissions::PermissionRequestManager::CreateForWebContents(contents.get());
   TrackerLearnerTabHelper::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
@@ -1584,7 +1598,8 @@ void VelocityWindow::UpdateTabStrip() {
     const uintptr_t id = reinterpret_cast<uintptr_t>(wc.get());
     infos.push_back({title, wc->IsLoading(), id,
                      split_ && (split_->first == id || split_->second == id),
-                     wc->GetController().NeedsReload()});
+                     wc->GetController().NeedsReload(),
+                     IsCapturing(wc.get())});
   }
   tab_strip_->SetTabs(infos, active_index_);
 }
@@ -1777,6 +1792,102 @@ void VelocityWindow::NavigationStateChanged(content::WebContents* source,
   if (source == active()) UpdateToolbar();
   if (changed & content::INVALIDATE_TYPE_TAB) UpdateCrashedOverlays();
   UpdateTabStrip();
+}
+
+namespace {
+
+// Chromium's capture-device list is filled asynchronously: the first look
+// starts the enumeration and returns nothing. Wait for it (briefly) before
+// letting the controller pick devices, or a granted request comes back
+// empty and content refuses it as "Permission denied".
+void RequestMediaWhenDevicesKnown(base::WeakPtr<content::WebContents> contents,
+                                  content::MediaStreamRequest request,
+                                  content::MediaResponseCallback callback,
+                                  int attempts_left) {
+  if (!contents) return;  // tab closed; the request dies with it
+  using blink::mojom::MediaStreamType;
+  content::MediaCaptureDevices* devices =
+      content::MediaCaptureDevices::GetInstance();
+  const bool waiting =
+      (request.audio_type == MediaStreamType::DEVICE_AUDIO_CAPTURE &&
+       devices->GetAudioCaptureDevices().empty()) ||
+      (request.video_type == MediaStreamType::DEVICE_VIDEO_CAPTURE &&
+       devices->GetVideoCaptureDevices().empty());
+  if (waiting && attempts_left > 0) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&RequestMediaWhenDevicesKnown, contents,
+                       std::move(request), std::move(callback),
+                       attempts_left - 1),
+        base::Milliseconds(100));
+    return;
+  }
+  static base::NoDestructor<MediaDeviceEnumerator> enumerator;
+  webrtc::MediaStreamDevicesController::RequestPermissions(
+      request, enumerator.get(),
+      base::BindOnce(
+          [](base::WeakPtr<content::WebContents> contents,
+             content::MediaResponseCallback callback,
+             const blink::mojom::StreamDevicesSet& stream_devices_set,
+             blink::mojom::MediaStreamRequestResult result, bool,
+             ContentSetting, ContentSetting) {
+            std::unique_ptr<content::MediaStreamUI> ui;
+            if (result == blink::mojom::MediaStreamRequestResult::OK && contents)
+              ui = CreateCaptureUI(contents.get());  // red dot on the tab
+            std::move(callback).Run(stream_devices_set, result, std::move(ui));
+          },
+          contents, std::move(callback)));
+}
+
+}  // namespace
+
+void VelocityWindow::RequestMediaAccessPermission(
+    content::WebContents* web_contents,
+    const content::MediaStreamRequest& request,
+    content::MediaResponseCallback callback) {
+  using blink::mojom::MediaStreamType;
+  const bool devices_only =
+      (request.audio_type == MediaStreamType::NO_SERVICE ||
+       request.audio_type == MediaStreamType::DEVICE_AUDIO_CAPTURE) &&
+      (request.video_type == MediaStreamType::NO_SERVICE ||
+       request.video_type == MediaStreamType::DEVICE_VIDEO_CAPTURE);
+  if (!devices_only) {  // screen / tab / window capture needs a picker
+    std::move(callback).Run(blink::mojom::StreamDevicesSet(),
+                            blink::mojom::MediaStreamRequestResult::NOT_SUPPORTED,
+                            nullptr);
+    return;
+  }
+  RequestMediaWhenDevicesKnown(web_contents->GetWeakPtr(), request,
+                               std::move(callback), /*attempts_left=*/15);
+}
+
+bool VelocityWindow::CheckMediaAccessPermission(
+    content::RenderFrameHost* render_frame_host,
+    const url::Origin&,
+    blink::mojom::MediaStreamType type) {
+  const blink::PermissionType permission =
+      type == blink::mojom::MediaStreamType::DEVICE_AUDIO_CAPTURE
+          ? blink::PermissionType::AUDIO_CAPTURE
+          : blink::PermissionType::VIDEO_CAPTURE;
+  return render_frame_host->GetBrowserContext()
+             ->GetPermissionController()
+             ->GetPermissionStatusForCurrentDocument(
+                 content::PermissionDescriptorUtil::
+                     CreatePermissionDescriptorForPermissionType(permission),
+                 render_frame_host) == blink::mojom::PermissionStatus::GRANTED;
+}
+
+// static
+VelocityWindow* VelocityWindow::ForContents(
+    const content::WebContents* contents) {
+  for (VelocityWindow* w : Windows()) {
+    if (w->IndexOf(contents) >= 0) return w;
+  }
+  return nullptr;
+}
+
+views::View* VelocityWindow::permission_anchor() {
+  return omnibox_.get();
 }
 
 void VelocityWindow::LoadingStateChanged(content::WebContents* source,

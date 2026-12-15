@@ -13,6 +13,7 @@ namespace wm { class WMState; }
 namespace velocity {
 class PerformanceController;
 class TrackerBlocker;
+class VelocityPermissionsClient;
 class ProfileManager;
 
 class VelocityBrowserMainParts : public content::BrowserMainParts {
@@ -36,6 +37,8 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<ProfileManager> profiles_;
   std::unique_ptr<PerformanceController> performance_;
   std::unique_ptr<TrackerBlocker> trackers_;
+  // Global for //components/permissions; outlives every profile.
+  std::unique_ptr<VelocityPermissionsClient> permissions_client_;
 };
 }  // namespace velocity
 #endif

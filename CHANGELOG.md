@@ -146,6 +146,11 @@
   identifying cookies on 3+ sites are blocked; embeds keep working;
   learned list with Unblock in Settings; sightings stored as hashes and
   cleared with history.
+- Permission prompts: sites can ask for camera, microphone, location,
+  clipboard, motion sensors and MIDI (bubble: Allow this time / Allow /
+  Block); red dot on tabs using the camera or mic; Settings › Site
+  permissions. Built on Chromium's permission components. Notifications
+  and screen sharing stay off for now.
 - Test scripts stop the keyring/portal helpers each hidden session left
   behind (~200 MB per run; 297 had piled up, ~11 GB).
 - PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the
