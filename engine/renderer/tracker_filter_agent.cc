@@ -41,6 +41,7 @@ struct Snapshot : base::RefCountedThreadSafe<Snapshot> {
   scoped_refptr<List> list;
   bool enabled = false;
   base::flat_set<std::string> allowed_sites;
+  base::flat_set<std::string> learned;  // learned trackers (sites)
 
  private:
   friend class base::RefCountedThreadSafe<Snapshot>;
@@ -60,10 +61,16 @@ class State {
   }
 
   void Update(scoped_refptr<List> list,
-              std::optional<std::pair<bool, std::vector<std::string>>> policy) {
+              std::optional<std::pair<bool, std::vector<std::string>>> policy,
+              std::optional<std::vector<std::string>> learned = std::nullopt) {
     base::AutoLock lock(lock_);
     auto next = base::MakeRefCounted<Snapshot>();
     next->list = list ? list : (snapshot_ ? snapshot_->list : nullptr);
+    if (learned) {
+      next->learned = base::flat_set<std::string>(std::move(*learned));
+    } else if (snapshot_) {
+      next->learned = snapshot_->learned;
+    }
     if (policy) {
       next->enabled = policy->first;
       next->allowed_sites = base::flat_set<std::string>(std::move(policy->second));
@@ -101,6 +108,10 @@ class Receiver : public mojom::TrackerFilter {
 
   void SetPolicy(bool enabled, const std::vector<std::string>& sites) override {
     State::Get().Update(nullptr, std::make_pair(enabled, sites));
+  }
+
+  void SetLearnedTrackers(const std::vector<std::string>& sites) override {
+    State::Get().Update(nullptr, std::nullopt, sites);
   }
 
   void SetFingerprintRandomization(bool enabled) override {
@@ -159,7 +170,8 @@ class Provider : public blink::URLLoaderThrottleProvider {
     std::vector<std::unique_ptr<blink::URLLoaderThrottle>> throttles;
     // Fast path: nothing to check, no throttle at all.
     scoped_refptr<const Snapshot> s = State::Get().current();
-    if (s && s->enabled && s->list && s->list->index)
+    if (s && s->enabled &&
+        ((s->list && s->list->index) || !s->learned.empty()))
       throttles.push_back(std::make_unique<TrackerThrottle>());
     return throttles;
   }
@@ -176,7 +188,7 @@ bool ShouldBlockTrackerRequest(const GURL& url,
                                const net::SiteForCookies& site_for_cookies,
                                const GURL& initiator) {
   scoped_refptr<const Snapshot> s = State::Get().current();
-  if (!s || !s->enabled || !s->list || !s->list->index) return false;
+  if (!s || !s->enabled) return false;
   // The page the user is on; inside cross-site frames the cookie site is
   // null, so judge by the frame that made the request.
   const GURL top = site_for_cookies.IsNull()
@@ -188,7 +200,21 @@ bool ShouldBlockTrackerRequest(const GURL& url,
           top, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
   if (s->allowed_sites.contains(top_site.empty() ? std::string(top.host()) : top_site))
     return false;
-  return s->list->index->BlocksHost(url.host());
+  if (s->list && s->list->index && s->list->index->BlocksHost(url.host()))
+    return true;
+  // Learned trackers: blocked unless the request comes from a frame of
+  // their own site (an embed loading its own resources keeps working).
+  if (s->learned.empty()) return false;
+  // Same rule as TrackerBlocker::SiteFor: registrable domain, else host.
+  auto site_of = [](const GURL& u) {
+    std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
+        u, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
+    return site.empty() ? std::string(u.host()) : site;
+  };
+  const std::string request_site = site_of(url);
+  if (request_site.empty() || !s->learned.contains(request_site))
+    return false;
+  return request_site != site_of(initiator);
 }
 
 std::unique_ptr<blink::URLLoaderThrottleProvider>

@@ -48,6 +48,14 @@ inline constexpr char kRandomizeFingerprints[] =
 // Sites (registrable domains) where the user turned tracker blocking off.
 // Changed only through TrackerBlocker::SetAllowedOn, never from pages.
 inline constexpr char kTrackerAllowedSites[] = "velocity.tracker_allowed_sites";
+// Learned tracker blocking (tracker_learning.h). kLearnTrackers is the
+// switch (Settings); the rest is written only by TrackerBlocker:
+// sightings (tracker -> hashed sites, cleared with history), learned
+// trackers, and trackers the user unblocked (never learned again).
+inline constexpr char kLearnTrackers[] = "velocity.learn_trackers";
+inline constexpr char kTrackerSightings[] = "velocity.tracker_sightings";
+inline constexpr char kLearnedTrackers[] = "velocity.learned_trackers";
+inline constexpr char kUnlearnedTrackers[] = "velocity.unlearned_trackers";
 // "auto"|"balanced"|"maximum"|"gaming"|"battery"|"custom" (performance_profile.h)
 inline constexpr char kPerformanceProfile[] = "velocity.performance_profile";
 // Custom profile: freeze / suspend tabs not shown for this many minutes;

@@ -84,6 +84,10 @@ class SettingsHandler : public content::WebUIMessageHandler {
         "setDns", base::BindRepeating(&SettingsHandler::HandleSetDns,
                                       base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "unlearnTracker",
+        base::BindRepeating(&SettingsHandler::HandleUnlearnTracker,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "blockTrackersOn",
         base::BindRepeating(&SettingsHandler::HandleBlockTrackersOn,
                             base::Unretained(this)));
@@ -129,6 +133,26 @@ class SettingsHandler : public content::WebUIMessageHandler {
       ApplySecureDns(pm->local_state());
     }
     ResolveJavascriptCallback(args[0], base::Value(ok));
+  }
+
+  // args: [callbackId, tracker | ""] -> remaining learned trackers.
+  // A tracker: unblock it and never learn it again; "": forget everything
+  // learned (sightings included).
+  void HandleUnlearnTracker(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string() || !args[1].is_string())
+      return;
+    AllowJavascript();
+    if (TrackerBlocker* b = TrackerBlocker::Get()) {
+      if (args[1].GetString().empty()) {
+        b->ForgetLearned(context());
+      } else {
+        b->Unlearn(context(), args[1].GetString());
+      }
+    }
+    ResolveJavascriptCallback(
+        args[0],
+        base::Value(
+            context()->prefs()->GetList(prefs::kLearnedTrackers).Clone()));
   }
 
   // args: [callbackId, site] -> remaining allowed sites. Removing a site
@@ -197,6 +221,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
       dns_providers.Append(std::move(entry));
     }
     d.Set("dns_providers", std::move(dns_providers));
+    d.Set("learn_trackers", p->GetBoolean(prefs::kLearnTrackers));
+    d.Set("learned_trackers", p->GetList(prefs::kLearnedTrackers).Clone());
     d.Set("tracker_allowed_sites",
           p->GetList(prefs::kTrackerAllowedSites).Clone());
     d.Set("suspend_after_minutes", p->GetInteger(prefs::kSuspendAfterMinutes));
@@ -226,7 +252,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
       // Profile changes apply now (energy-saving signal to page processes).
       if (auto* perf = PerformanceController::Get()) perf->Refresh();
       if (pref == prefs::kBlockTrackers ||
-          pref == prefs::kRandomizeFingerprints) {
+          pref == prefs::kRandomizeFingerprints ||
+          pref == prefs::kLearnTrackers) {
         if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
       }
       if (pref == prefs::kReduceFingerprinting)
@@ -277,8 +304,11 @@ class SettingsHandler : public content::WebUIMessageHandler {
     std::string callback_id = args[0].GetString();
 
     if (history) {
-      // Saved Ctrl+Shift+T tabs are history too.
+      // Saved Ctrl+Shift+T tabs are history too, and so are the hashed
+      // sites where trackers were seen (learned blocking).
       VelocityWindow::ForgetClosedTabsSince(context(), *begin);
+      if (TrackerBlocker* b = TrackerBlocker::Get())
+        b->ForgetSightings(context());
       if (history::HistoryService* h = context()->history_service()) {
         h->ExpireHistoryBetween(/*restrict_urls=*/{}, std::nullopt, *begin,
                                 base::Time(), /*user_initiated=*/true,

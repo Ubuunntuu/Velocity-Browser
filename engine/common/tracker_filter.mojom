@@ -14,6 +14,11 @@ interface TrackerFilter {
   // domains of the top-level page) where the user allowed trackers.
   SetPolicy(bool enabled, array<string> allowed_sites);
 
+  // Learned trackers (registrable domains), blocked when they are neither
+  // the page's site nor the site of the frame making the request (so a
+  // site's own embeds keep working). Empty when blocking is off.
+  SetLearnedTrackers(array<string> sites);
+
   // "Randomize fingerprints" on/off for this process's profile; applies to
   // pages and workers created afterwards (renderer/fingerprint_agent.h).
   SetFingerprintRandomization(bool enabled);

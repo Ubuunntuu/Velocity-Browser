@@ -1,6 +1,7 @@
 #include "velocity/browser/tracker_blocker.h"
 
 #include <algorithm>
+
 #include <utility>
 
 #include "base/files/file_util.h"
@@ -18,6 +19,7 @@
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "url/gurl.h"
 #include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/tracker_learning.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/common/tracker_index.h"
 
@@ -162,6 +164,59 @@ void TrackerBlocker::PolicyChanged(content::BrowserContext* ctx) {
   }
 }
 
+void TrackerBlocker::RecordSighting(content::BrowserContext* ctx,
+                                    const std::string& tracker,
+                                    const std::string& first_party) {
+  PrefService* prefs = PrefsOf(ctx);
+  if (!prefs->GetBoolean(prefs::kLearnTrackers) ||
+      !prefs->GetBoolean(prefs::kBlockTrackers)) {
+    return;
+  }
+  const base::Value tracker_value(tracker);
+  for (const char* list : {prefs::kLearnedTrackers, prefs::kUnlearnedTrackers}) {
+    if (std::ranges::find(prefs->GetList(list), tracker_value) !=
+        prefs->GetList(list).end()) {
+      return;  // already learned, or the user said no
+    }
+  }
+  base::DictValue seen = prefs->GetDict(prefs::kTrackerSightings).Clone();
+  const bool learned =
+      velocity::RecordSighting(seen, tracker, HashSiteForLearning(first_party));
+  prefs->SetDict(prefs::kTrackerSightings, std::move(seen));
+  if (!learned) return;
+  base::ListValue list = prefs->GetList(prefs::kLearnedTrackers).Clone();
+  if (list.size() >= kMaxLearnedTrackers) list.erase(list.begin());
+  list.Append(tracker);
+  prefs->SetList(prefs::kLearnedTrackers, std::move(list));
+  LOG(WARNING) << "VELOCITY learned tracker: " << tracker;
+  PolicyChanged(ctx);
+}
+
+void TrackerBlocker::Unlearn(content::BrowserContext* ctx,
+                             const std::string& tracker) {
+  PrefService* prefs = PrefsOf(ctx);
+  base::ListValue learned = prefs->GetList(prefs::kLearnedTrackers).Clone();
+  learned.EraseValue(base::Value(tracker));
+  prefs->SetList(prefs::kLearnedTrackers, std::move(learned));
+  base::ListValue never = prefs->GetList(prefs::kUnlearnedTrackers).Clone();
+  if (std::ranges::find(never, base::Value(tracker)) == never.end())
+    never.Append(tracker);
+  prefs->SetList(prefs::kUnlearnedTrackers, std::move(never));
+  PolicyChanged(ctx);
+}
+
+void TrackerBlocker::ForgetLearned(content::BrowserContext* ctx) {
+  PrefService* prefs = PrefsOf(ctx);
+  prefs->ClearPref(prefs::kLearnedTrackers);
+  prefs->ClearPref(prefs::kUnlearnedTrackers);
+  prefs->ClearPref(prefs::kTrackerSightings);
+  PolicyChanged(ctx);
+}
+
+void TrackerBlocker::ForgetSightings(content::BrowserContext* ctx) {
+  PrefsOf(ctx)->ClearPref(prefs::kTrackerSightings);
+}
+
 void TrackerBlocker::OnLoaded(std::unique_ptr<Loaded> loaded) {
   loading_ = false;
   if (loaded) {
@@ -231,6 +286,13 @@ void TrackerBlocker::SendPolicy(content::RenderProcessHost* host,
                     std::move(sites));
   filter->SetFingerprintRandomization(
       prefs->GetBoolean(prefs::kRandomizeFingerprints));
+  std::vector<std::string> learned;
+  if (prefs->GetBoolean(prefs::kBlockTrackers)) {
+    for (const base::Value& v : prefs->GetList(prefs::kLearnedTrackers)) {
+      if (v.is_string()) learned.push_back(v.GetString());
+    }
+  }
+  filter->SetLearnedTrackers(std::move(learned));
 }
 
 void TrackerBlocker::OnRenderProcessHostCreated(

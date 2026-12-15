@@ -59,6 +59,18 @@ class TrackerBlocker : public content::RenderProcessHostCreationObserver,
   // Settings changed (on/off, allowed sites): tell that profile's processes.
   void PolicyChanged(content::BrowserContext* ctx);
 
+  // Learned blocking (tracker_learning.h). `tracker` tried to use an
+  // identifying cookie while you were on `first_party`.
+  void RecordSighting(content::BrowserContext* ctx,
+                      const std::string& tracker,
+                      const std::string& first_party);
+  // Settings: stop blocking a learned tracker (and never learn it again),
+  // or forget everything learned so far.
+  void Unlearn(content::BrowserContext* ctx, const std::string& tracker);
+  void ForgetLearned(content::BrowserContext* ctx);
+  // History cleared: sightings record where you were, so they go too.
+  void ForgetSightings(content::BrowserContext* ctx);
+
   size_t rule_count() const { return rule_count_; }
   // A parsed, indexed list ready to share (built off the UI thread).
   struct Loaded;

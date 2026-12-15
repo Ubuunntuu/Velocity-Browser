@@ -148,6 +148,16 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <select id="dns_provider"></select>
     </div>
     <p class="hint" id="dns-note"></p>
+    <label class="toggle"><input type="checkbox" id="learn_trackers">
+      <span>Learn new trackers<small>Blocks other companies' domains that
+        try to set identifying cookies on 3 or more sites you visit, even
+        if no list knows them yet. A site's own embeds (videos, maps) keep
+        working</small></span></label>
+    <div id="learned-box" hidden>
+      <div class="sub">Learned trackers (<span id="learned-count">0</span>)</div>
+      <div id="learned" class="choices"></div>
+      <button id="forget-learned" type="button">Forget learned trackers</button>
+    </div>
     <div id="tracker-sites-box" hidden>
       <div class="sub">Trackers allowed on</div>
       <div id="tracker-sites" class="choices"></div>
@@ -315,6 +325,27 @@ function setupDns(s) {
   refresh();
 }
 
+function renderLearned(list) {
+  document.getElementById('learned-box').hidden = !list.length;
+  document.getElementById('learned-count').textContent = list.length;
+  document.getElementById('learned').replaceChildren(...list.map((site) => {
+    const row = document.createElement('div');
+    row.className = 'site';
+    const name = document.createElement('span');
+    name.textContent = site;
+    const unblock = document.createElement('button');
+    unblock.type = 'button';
+    unblock.textContent = 'Unblock';
+    unblock.setAttribute('aria-label', 'Unblock ' + site);
+    unblock.addEventListener('click', async () =>
+        renderLearned(await send('unlearnTracker', site)));
+    row.append(name, unblock);
+    return row;
+  }));
+}
+document.getElementById('forget-learned').addEventListener('click', async () =>
+    renderLearned(await send('unlearnTracker', '')));
+
 function renderTrackerSites(sites) {
   const box = document.getElementById('tracker-sites-box');
   box.hidden = !sites.length;
@@ -359,9 +390,11 @@ async function init() {
   radioGroup('suspend_after_minutes', s.suspend_after_minutes, true);
 
   renderTrackerSites(s.tracker_allowed_sites);
+  renderLearned(s.learned_trackers);
   setupDns(s);
   for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers',
-                   'reduce_fingerprinting', 'randomize_fingerprints']) {
+                   'reduce_fingerprinting', 'randomize_fingerprints',
+                   'learn_trackers']) {
     const box = document.getElementById(key);
     box.checked = s[key];
     box.addEventListener('change', () => send('set', key, box.checked));

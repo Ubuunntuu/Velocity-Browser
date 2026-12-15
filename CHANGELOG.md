@@ -142,6 +142,10 @@
 - Randomize fingerprints (on by default): per-site, per-session noise for
   canvas, WebGL and audio readouts in pages and workers, generic GPU name,
   common CPU count; no Chromium patches.
+- Learned tracker blocking (on by default): third parties trying to set
+  identifying cookies on 3+ sites are blocked; embeds keep working;
+  learned list with Unblock in Settings; sightings stored as hashes and
+  cleared with history.
 - Test scripts stop the keyring/portal helpers each hidden session left
   behind (~200 MB per run; 297 had piled up, ~11 GB).
 - PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the

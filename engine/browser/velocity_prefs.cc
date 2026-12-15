@@ -48,6 +48,10 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kReduceFingerprinting, true);
   registry->RegisterBooleanPref(kRandomizeFingerprints, true);
   registry->RegisterListPref(kTrackerAllowedSites);
+  registry->RegisterBooleanPref(kLearnTrackers, true);
+  registry->RegisterDictionaryPref(kTrackerSightings);
+  registry->RegisterListPref(kLearnedTrackers);
+  registry->RegisterListPref(kUnlearnedTrackers);
   registry->RegisterStringPref(kPerformanceProfile, "auto");
   registry->RegisterIntegerPref(kFreezeAfterMinutes, 5);
   registry->RegisterIntegerPref(kSuspendAfterMinutes, 30);
@@ -73,7 +77,8 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
                                            const base::Value& value) {
   if (key == kShowBookmarksBar || key == kHttpsOnly ||
       key == kBlockThirdPartyCookies || key == kBlockTrackers ||
-      key == kReduceFingerprinting || key == kRandomizeFingerprints) {
+      key == kReduceFingerprinting || key == kRandomizeFingerprints ||
+      key == kLearnTrackers) {
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
   }

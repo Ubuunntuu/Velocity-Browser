@@ -44,6 +44,7 @@
 #include "velocity/browser/crashed_page.h"
 #include "velocity/browser/fingerprinting.h"
 #include "velocity/browser/new_tab_page.h"
+#include "velocity/browser/tracker_learner_tab_helper.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/bubble_toggle.h"
 #include "velocity/browser/downloads_bubble.h"
@@ -804,6 +805,7 @@ content::WebContents* VelocityWindow::AddTab(
   contents->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(contents.get());
   ApplyFingerprintingDefenses(contents.get());  // popups made by Chromium
+  TrackerLearnerTabHelper::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if ((foreground || tabs_.size() == 1) && !restoring_) {
