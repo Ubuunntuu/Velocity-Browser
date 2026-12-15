@@ -13,4 +13,8 @@ interface TrackerFilter {
   // Blocking on/off for this process's profile, and the sites (registrable
   // domains of the top-level page) where the user allowed trackers.
   SetPolicy(bool enabled, array<string> allowed_sites);
+
+  // "Randomize fingerprints" on/off for this process's profile; applies to
+  // pages and workers created afterwards (renderer/fingerprint_agent.h).
+  SetFingerprintRandomization(bool enabled);
 };

@@ -3,6 +3,8 @@
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_url_handler.h"
+#include "base/command_line.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
@@ -32,6 +34,15 @@ std::string VelocityContentBrowserClient::GetUserAgent() {
 // Same client hints as stock Chromium, minus the kernel build.
 blink::UserAgentMetadata VelocityContentBrowserClient::GetUserAgentMetadata() {
   return ReduceUserAgentMetadata(embedder_support::GetUserAgentMetadata());
+}
+
+void VelocityContentBrowserClient::AppendExtraCommandLineSwitches(
+    base::CommandLine* command_line,
+    int child_process_id) {
+  if (command_line->GetSwitchValueASCII("type") != "renderer") return;
+  content::RenderProcessHost* host =
+      content::RenderProcessHost::FromID(child_process_id);
+  if (host) AppendFingerprintSwitches(command_line, host->GetBrowserContext());
 }
 
 std::string VelocityContentBrowserClient::GetAcceptLangs(

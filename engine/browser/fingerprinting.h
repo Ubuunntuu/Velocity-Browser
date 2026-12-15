@@ -4,6 +4,9 @@
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "third_party/blink/public/mojom/peerconnection/webrtc_ip_handling_policy.mojom-shared.h"
 
+namespace base {
+class CommandLine;
+}
 namespace content {
 class BrowserContext;
 class WebContents;
@@ -32,6 +35,13 @@ void ApplyFingerprintingDefenses(content::WebContents* contents);
 
 // After the setting changed: every tab of `ctx` and its private windows.
 void ApplyFingerprintingDefensesToProfile(content::BrowserContext* ctx);
+
+// "Randomize fingerprints": adds the per-session key (random, new every
+// launch, never stored) and the on/off state to a page process's command
+// line, so the first page it shows is already covered
+// (renderer/fingerprint_agent.h). Live changes go over TrackerFilter.
+void AppendFingerprintSwitches(base::CommandLine* command_line,
+                               content::BrowserContext* ctx);
 
 }  // namespace velocity
 

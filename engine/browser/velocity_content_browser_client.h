@@ -10,6 +10,8 @@ class VelocityContentBrowserClient : public content::ContentBrowserClient {
       bool is_integration_test) override;
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
+  void AppendExtraCommandLineSwitches(base::CommandLine* command_line,
+                                      int child_process_id) override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   // velocity://<page> <-> internal WebUI page (see velocity_urls.h).
   void BrowserURLHandlerCreated(content::BrowserURLHandler* handler) override;

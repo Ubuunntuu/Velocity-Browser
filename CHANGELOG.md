@@ -139,6 +139,9 @@
   (YouTube's service worker, sync XHR); the tab died with it.
 - Settings: sidebar sections and settings search.
 - New tab: removing a tile with the mouse no longer highlights another one.
+- Randomize fingerprints (on by default): per-site, per-session noise for
+  canvas, WebGL and audio readouts in pages and workers, generic GPU name,
+  common CPU count; no Chromium patches.
 - Test scripts stop the keyring/portal helpers each hidden session left
   behind (~200 MB per run; 297 had piled up, ~11 GB).
 - PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the

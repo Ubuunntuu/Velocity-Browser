@@ -229,6 +229,8 @@ void TrackerBlocker::SendPolicy(content::RenderProcessHost* host,
   }
   filter->SetPolicy(prefs->GetBoolean(prefs::kBlockTrackers),
                     std::move(sites));
+  filter->SetFingerprintRandomization(
+      prefs->GetBoolean(prefs::kRandomizeFingerprints));
 }
 
 void TrackerBlocker::OnRenderProcessHostCreated(

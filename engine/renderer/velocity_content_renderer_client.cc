@@ -3,9 +3,24 @@
 #include "base/functional/bind.h"
 #include "base/task/single_thread_task_runner.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
+#include "velocity/renderer/fingerprint_agent.h"
 #include "velocity/renderer/tracker_filter_agent.h"
 
 namespace velocity {
+
+void VelocityContentRendererClient::RenderThreadStarted() {
+  InitFingerprintProtection();
+}
+
+void VelocityContentRendererClient::RenderFrameCreated(
+    content::RenderFrame* render_frame) {
+  AttachFingerprintAgent(render_frame);
+}
+
+void VelocityContentRendererClient::DidInitializeWorkerContextOnWorkerThread(
+    v8::Local<v8::Context> context) {
+  ProtectWorkerContext(context);
+}
 
 void VelocityContentRendererClient::ExposeInterfacesToBrowser(
     mojo::BinderMap* binders) {

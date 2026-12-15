@@ -42,6 +42,9 @@ inline constexpr char kBlockTrackers[] = "velocity.block_trackers";
 // WebRTC limited to the default route (fingerprinting.h). On by default.
 inline constexpr char kReduceFingerprinting[] =
     "velocity.reduce_fingerprinting";
+// Canvas/WebGL/audio noise per site and session (fingerprinting.h). On.
+inline constexpr char kRandomizeFingerprints[] =
+    "velocity.randomize_fingerprints";
 // Sites (registrable domains) where the user turned tracker blocking off.
 // Changed only through TrackerBlocker::SetAllowedOn, never from pages.
 inline constexpr char kTrackerAllowedSites[] = "velocity.tracker_allowed_sites";

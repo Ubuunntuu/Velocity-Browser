@@ -19,6 +19,7 @@
 #include "third_party/blink/public/common/loader/url_loader_throttle.h"
 #include "url/gurl.h"
 #include "velocity/common/tracker_index.h"
+#include "velocity/renderer/fingerprint_agent.h"
 
 namespace velocity {
 
@@ -100,6 +101,10 @@ class Receiver : public mojom::TrackerFilter {
 
   void SetPolicy(bool enabled, const std::vector<std::string>& sites) override {
     State::Get().Update(nullptr, std::make_pair(enabled, sites));
+  }
+
+  void SetFingerprintRandomization(bool enabled) override {
+    velocity::SetFingerprintRandomization(enabled);
   }
 
  private:

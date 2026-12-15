@@ -7,6 +7,10 @@ namespace velocity {
 
 class VelocityContentRendererClient : public content::ContentRendererClient {
  public:
+  void RenderThreadStarted() override;
+  void RenderFrameCreated(content::RenderFrame* render_frame) override;
+  void DidInitializeWorkerContextOnWorkerThread(
+      v8::Local<v8::Context> context) override;
   void ExposeInterfacesToBrowser(mojo::BinderMap* binders) override;
   std::unique_ptr<blink::URLLoaderThrottleProvider>
   CreateURLLoaderThrottleProvider(

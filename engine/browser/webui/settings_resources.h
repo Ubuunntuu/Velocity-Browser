@@ -123,6 +123,12 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
         only see the network connection you browse with, not your others
         (like your real address while a VPN is on). This makes you harder
         to recognise, not anonymous</small></span></label>
+    <label class="toggle"><input type="checkbox" id="randomize_fingerprints">
+      <span>Randomize fingerprints<small>Gives every site slightly different
+        canvas, WebGL and audio readings and a common CPU count, so those
+        can't be used to recognise you across sites. Pages look and sound the
+        same. Rarely, a drawing or audio app may misbehave: turn this off and
+        reload it</small></span></label>
     <button id="open-site-data" type="button">See and remove site data</button>
     <div class="sub">Secure DNS</div>
     <p class="hint">Looks up site addresses over an encrypted connection, so
@@ -355,7 +361,7 @@ async function init() {
   renderTrackerSites(s.tracker_allowed_sites);
   setupDns(s);
   for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers',
-                   'reduce_fingerprinting']) {
+                   'reduce_fingerprinting', 'randomize_fingerprints']) {
     const box = document.getElementById(key);
     box.checked = s[key];
     box.addEventListener('change', () => send('set', key, box.checked));

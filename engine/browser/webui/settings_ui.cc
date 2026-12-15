@@ -181,6 +181,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
     d.Set("block_third_party_cookies",
           p->GetBoolean(prefs::kBlockThirdPartyCookies));
     d.Set("reduce_fingerprinting", p->GetBoolean(prefs::kReduceFingerprinting));
+    d.Set("randomize_fingerprints",
+          p->GetBoolean(prefs::kRandomizeFingerprints));
     d.Set("block_trackers", p->GetBoolean(prefs::kBlockTrackers));
     if (ProfileManager* pm = ProfileManager::Get()) {
       d.Set("dns_mode", pm->local_state()->GetString(kDnsModePref));
@@ -223,7 +225,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
       context()->prefs()->CommitPendingWrite();  // rare; written in background
       // Profile changes apply now (energy-saving signal to page processes).
       if (auto* perf = PerformanceController::Get()) perf->Refresh();
-      if (pref == prefs::kBlockTrackers) {
+      if (pref == prefs::kBlockTrackers ||
+          pref == prefs::kRandomizeFingerprints) {
         if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
       }
       if (pref == prefs::kReduceFingerprinting)
