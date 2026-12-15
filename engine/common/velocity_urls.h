@@ -16,7 +16,7 @@ namespace velocity {
 inline constexpr char kVelocityScheme[] = "velocity";
 
 // history, bookmarks, downloads, settings, profiles, performance, gpu,
-// not-secure, site-data.
+// not-secure, site-data, newtab.
 bool IsVelocityPage(std::string_view host);
 
 // "velocity://settings/x" -> "chrome://settings/x" (in place; velocity://gpu

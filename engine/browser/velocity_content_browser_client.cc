@@ -8,6 +8,7 @@
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom-shared.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/https_only_throttle.h"
+#include "velocity/browser/fingerprinting.h"
 #include "content/public/browser/devtools_manager_delegate.h"
 #include "content/public/browser/navigation_throttle_registry.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
@@ -26,6 +27,11 @@ VelocityContentBrowserClient::CreateBrowserMainParts(bool) {
 // Use Chromium's standard (reduced) UA so sites don't fingerprint/break us.
 std::string VelocityContentBrowserClient::GetUserAgent() {
   return embedder_support::GetUserAgent();
+}
+
+// Same client hints as stock Chromium, minus the kernel build.
+blink::UserAgentMetadata VelocityContentBrowserClient::GetUserAgentMetadata() {
+  return ReduceUserAgentMetadata(embedder_support::GetUserAgentMetadata());
 }
 
 std::string VelocityContentBrowserClient::GetAcceptLangs(

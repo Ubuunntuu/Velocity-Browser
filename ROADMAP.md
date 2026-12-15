@@ -21,6 +21,13 @@ Legend: ✅ done & verified · 🟡 written, not yet compiled · ⬜ not started
 - ✅ Renderers verified sandboxed: seccomp-BPF + own PID namespace + isolated net namespace
 - ✅ `--no-sandbox` refused at startup (exit 1)
 - ✅ Visual confirmation that real sites render (Wikipedia, user-confirmed 2026-12-13)
+- ⬜ **Display backend picked automatically** (2026-12-14, not yet user-confirmed): an embedder gets Chromium's default (X11) regardless of session; VELOCITY now picks native Wayland on Wayland desktops, **except KDE + NVIDIA's driver**, where it uses X11/XWayland (`common/display_platform.cc`, unit-tested; `--ozone-platform=` overrides)
+  - Why the exception: on this machine (KWin 6.8.3, NVIDIA 620.70, 240 Hz DP-1 with VRR Automatic) KWin answered 372/373 Wayland frame-presentation requests "discarded", 0 "presented" (virtual KWin session: 235 presented). Effects, identical in stock Chrome 159: stuck at ~58 fps on the 240 Hz screen (X11: ~237 fps) and frame-timing callbacks never complete (Event Timing entries: 0 on Wayland vs 13–15 on X11), which trips a Blink DCHECK in developer builds on any page that repaints on hover (the History freeze). Matches KDE bugs 482742/488982/478938
+  - Verified on the real desktop with no flags: hover test no crash, rAF ~237 fps
+  - Display server lost (KWin killed mid-run): session saved, exits in ~1 s instead of lingering (Ozone shutdown callback, same path as SIGTERM)
+  - Wayland connection closed after the main loop (clipboard and screen first): fixes a developer-build dangling-pointer crash at every exit on Wayland
+  - Test sessions run without the real DISPLAY and with their own KWin config dir: test windows can't reach the desktop, `~/.config/kwinrc` untouched
+  - ⬜ Before this date VELOCITY ran under XWayland by accident; hands-on confirmations so far were all X11, which is still what this machine uses
 
 Known milestone-1 gaps (honest): no downloads (null delegate → downloads rejected);
 no cert-error interstitial UI (errors block navigation, never bypassed).
@@ -48,6 +55,13 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - ✅ Clearing history also forgets closed tabs with pages in the cleared range (unknown timestamps always cleared) and rewrites the session file at once — user-confirmed 2026-12-14
 - ✅ Settings: //components/prefs per profile (`<profile>/Preferences`), velocity://settings (gear button): search engine, startup, website appearance (prefers-color-scheme), bookmarks bar, clear browsing data; writes only through a key/value whitelist — user-confirmed 2026-12-13
 - ✅ `velocity://` URLs for internal pages (BrowserURLHandler rewrite to WebUI; web pages verified unable to open them); 35/35 tests pass
+- ✅ **New tab page** velocity://newtab — e2e-tested 2026-12-14, not yet user-confirmed (Ctrl+T path not reachable from the test hook): clock + date, search box (address-bar rules), shortcut tiles; **Customize** panel: background (default, 8 colors, 6 gradients, own PNG/JPEG/WebP/GIF image ≤ 8 MB with darkening slider), shortcuts (most visited from history / my shortcuts with add-edit-remove / hidden), 4/8/12 tiles, remove a most-visited site + restore, show/hide clock and search, reset; Settings › New tabs: VELOCITY page or blank + "Customize new tab page"
+  - Fast: no network requests (letter tiles, image served from the profile), history read on its own thread, image written/read off the UI thread, clock ticks once a minute
+  - Secure: strict CSP (no inline script, img-src self, connect-src none); every value re-validated in the browser (allow-listed ids, http(s)-only shortcuts, image type sniffed from bytes, SVG refused); image file 0600
+  - Tests: unit (URLs, background ids, image sniffing incl. SVG refused, shortcut validation incl. host:port, most-visited filtering) + `scripts/e2e/run.sh newtab` 10/10: most-visited from history, hide/restore, colour+gradient persist, invalid values refused, PNG+WebP upload (file 0600, removed cleanly), my shortcuts add/edit/reject, clock/search toggles + search, blank-page setting, reset
+- ✅ Crashed tabs show "This page crashed" (reason: crash / low memory / killed) + Reload instead of a frozen last frame (views::WebView crashed overlay, installed only after a crash, removed when the page runs again) — built 2026-12-14, not yet seen live
+- ✅ Settings redesigned: sidebar (General, Appearance, Performance, Privacy & security, About), one group at a time with `#section` links, search across all settings — built 2026-12-14, not yet user-confirmed
+- ✅ Internal pages: `[hidden]` always hides (History showed "Load older" and "No history." under a full list)
 - ⬜ More settings (see list in the Phase 3–8 sections as features land)
 - ✅ Private windows (Ctrl+Shift+N, `--private`) and new windows (Ctrl+N): in-memory off-the-record profile destroyed with its last window; no history/session/cookies/cache/storage on disk (leak test: zero files contain a private page's cookie, storage, title or URL); shares bookmarks and settings; purple palette + "Private" label — user-confirmed 2026-12-13
 - ✅ Named profiles: per-profile folders (history, bookmarks, settings, cookies, session), list in `Local State`, avatar button + profiles bubble, velocity://profiles (add/rename/open/delete), side-by-side windows, reopen last-open profiles; runtime loading is fully async — user-confirmed 2026-12-13
@@ -87,7 +101,7 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
   - 69/69 tests pass (codec grouping, ANGLE name cleanup, problem detection, URL mapping)
   - Security note: on NVIDIA/Linux the GPU process runs without seccomp-BPF (driver threads start before the sandbox; `--gpu-sandbox-start-early` makes the driver crash on `alarm`). Same as stock Chromium; renderers verified `Seccomp: 2`. A fix needs a Chromium sandbox-policy patch (not allowed); the page explains it
 - ✅ Web benchmarks vs stock Chromium 159 (Chrome for Testing): JetStream 3 tie (159 vs 155), Speedometer 3.1 −32% (12.9 vs 19.0) — gap traced to missing PGO (see PERFORMANCE.md) (2026-12-14)
-- ⬜ PGO release build (official Linux profile for branch 8154) + Speedometer re-run
+- ✅ PGO release build (official Linux profile for branch 8154 + V8 builtins profiles) + re-run on native Wayland: Speedometer 3.1 −17% vs stock (17.2 vs 20.8, was −32%), JetStream 3 tie (182.1 vs 183.2); PGO and Wayland changed together, so PGO alone is unmeasured; remaining gap unexplained (see PERFORMANCE.md)
 - ⬜ Startup optimization
 
 ## Phase 4 — privacy (in progress)
@@ -98,14 +112,22 @@ no cert-error interstitial UI (errors block navigation, never bypassed).
 - ✅ Tracker blocking (Settings › Privacy, default on): EasyPrivacy domain rules (~47.6k) downloaded without cookies, refreshed every 4 days, kept in `<user data>/Tracker Lists` (0600, broken downloads rejected); indexed once into read-only shared memory sent to every renderer over a `velocity.mojom.TrackerFilter` interface; matched in-renderer by a URLLoaderThrottle (no extra IPC hop; no throttle at all when off); only third-party requests blocked; list exceptions honoured; toolbar shield toggles per site (page reloads), Settings lists allowed sites — user-confirmed 2026-12-14
   - Hidden-session test: Google Analytics blocked, unrelated CDN script loaded; tests pass
   - Fixed during testing: base::FastHash is salted per process in DCHECK builds → stable two-part PersistentHash
+  - Fixed 2026-12-14 (found by the user on YouTube): synchronous loads (service worker importScripts(), sync XHR) crashed the page process — the throttle lacked DetachFromCurrentSequence (base impl is NOTREACHED, fatal in release too); e2e check added
   - ⬜ First pages of a brand-new profile load before the list arrives · ⬜ no per-page blocked count · ⬜ path/$domain= rules not supported
 - ✅ Secure DNS / DNS-over-HTTPS (Settings › Privacy, browser-wide in Local State): On (default: provider over HTTPS first, system DNS fallback so .lan names and captive portals work), Strict (HTTPS only), Off; providers Quad9 (default), Cloudflare, Mullvad, Google; applied at startup and live. Net-log check: lookups to dns.quad9.net in On/Strict, none in Off; page loads in all three — user-confirmed 2026-12-14
   - Named provider because Nobara's systemd-resolved stub (127.0.0.53) can't be auto-upgraded · ⬜ .lan fallback not tested with a real device
 - ✅ Site data page velocity://site-data (Settings › Privacy): every site's cookies and storage via //components/browsing_data BrowsingDataModel, grouped by site (private registries like github.io kept apart), search, per-site Remove and Remove all (click twice to confirm) — e2e-tested 2026-12-14
-- ✅ End-to-end tests: `scripts/e2e/run.sh phase4` (hidden KWin, throwaway profile) drives VELOCITY over the DevTools protocol via a **developer-build-only** hook (`--velocity-test-automation-port`, 127.0.0.1, refused for the real profile, not compiled into official builds). 11/11 pass: HTTPS upgrade, warning, Continue remembered, localhost exempt; 3P cookies blocked + live toggle; tracker list download, GA blocked, toggle off; Strict DoH saved + pages load; site data listed and removed
+- ✅ End-to-end tests: `scripts/e2e/run.sh phase4` (hidden KWin, throwaway profile) drives VELOCITY over the DevTools protocol via a **developer-build-only** hook (`--velocity-test-automation-port`, 127.0.0.1, refused for the real profile, not compiled into official builds). 13/13 pass: HTTPS upgrade, warning, Continue remembered, localhost exempt; 3P cookies blocked + live toggle; tracker list download, GA blocked, toggle off; Strict DoH saved + pages load; client hints + WebRTC; site data listed and removed
   - Found by e2e: "Continue to site" now allows the whole site, not one host (http-only sites hop between subdomains)
   - ⬜ Shield button and toolbar UI not covered (native views, not reachable over DevTools)
-- ⬜ Fingerprinting defenses
+- ✅ Fingerprinting defenses, partial (no Chromium patches) — e2e-tested 2026-12-14, not yet user-confirmed
+  - User-agent client hints now sent like stock Chromium (before: none at all, which made VELOCITY stand out), with the OS-version hint left empty (on Linux it is the exact kernel build)
+  - "Reduce fingerprinting" (Settings › Privacy, default on): WebRTC limited to the default network route, so pages can't read other interfaces' addresses (e.g. the real IP while a VPN is up); applies live to every tab, private windows included
+  - e2e: client hints platformVersion "" with Chromium brands; WebRTC host candidates 0 with the setting on, 1 with it off
+  - ⬜ Canvas, WebGL, audio, font and screen readouts not covered (need Blink changes) · ⬜ not tested in a real video call (Meet/Discord) with the setting on
+- ⬜ Learned tracker blocking (Privacy Badger-style): a third-party domain that tries to set/read cookies on ≥3 different sites gets blocked (WebContentsObserver::OnCookiesAccessed sees blocked attempts too); list + undo in Settings — proposed 2026-12-14
+- ⬜ Stronger fingerprinting defenses: canvas/WebGL/audio/fonts/screen — needs a decision: Blink patches (breaks "zero patches") or an opt-in Strict mode with injected page scripts (weaker, detectable)
+- ⬜ Ad blocking, privacy levels (Standard/Strict/Maximum/Custom), automatic data cleanup, permission prompts (all permissions denied until then)
 
 ## Phase 5–8
 ⬜ Not started — see spec §11.

@@ -120,3 +120,26 @@
   sites that hop between their own subdomains aren't stopped again.
 - End-to-end test suite (scripts/e2e) for the privacy features, using a
   test hook that only exists in developer builds.
+- Fingerprinting: client hints sent like stock Chromium minus the kernel
+  version; "Reduce fingerprinting" setting (on) keeps WebRTC to the default
+  network route. Two new e2e checks (13 total).
+- Display backend picked automatically (was always X11 by accident):
+  native Wayland on Wayland desktops, X11/XWayland on KDE + NVIDIA, where
+  KWin discards Wayland frame feedback (60 fps cap on 240 Hz, frame-timing
+  callbacks never complete; stock Chrome is affected too). Saves and quits
+  if the display server goes away; closes the Wayland connection before the
+  message loop ends (dev-build exit crash).
+- New tab page (velocity://newtab) with a Customize panel: backgrounds
+  (colours, gradients, own image), shortcuts (most visited / my own /
+  hidden, 4–12), clock and search box toggles, reset. Settings › New tabs.
+- Crashed tabs show a message and Reload instead of a frozen page.
+- Internal pages: elements marked hidden stay hidden (History).
+- Test sessions can't reach the desktop (no DISPLAY, own KWin config).
+- Fixed: tracker blocking crashed pages that load scripts synchronously
+  (YouTube's service worker, sync XHR); the tab died with it.
+- Settings: sidebar sections and settings search.
+- New tab: removing a tile with the mouse no longer highlights another one.
+- Test scripts stop the keyring/portal helpers each hidden session left
+  behind (~200 MB per run; 297 had piled up, ~11 GB).
+- PERFORMANCE: earlier VELOCITY numbers were measured under XWayland on the
+  real desktop; noted, and the stock-Chromium comparison re-run.

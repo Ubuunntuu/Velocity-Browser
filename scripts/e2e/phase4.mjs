@@ -42,6 +42,33 @@ const PAGES = {
       localStorage.setItem('blob', 'x'.repeat(40000));
       window.result = Promise.resolve('stored');
     </script>`,
+  // Local (host) ICE candidates a page can gather without any server.
+  '/webrtc.html': `<!doctype html><script>
+      window.result = (async () => {
+        const pc = new RTCPeerConnection();
+        const found = [];
+        pc.onicecandidate = (e) => { if (e.candidate) found.push(e.candidate.candidate); };
+        pc.createDataChannel('x');
+        await pc.setLocalDescription(await pc.createOffer());
+        await new Promise((r) => setTimeout(r, 3000));
+        pc.close();
+        return found.filter((c) => c.includes(' typ host')).length;
+      })();
+    </script>`,
+  // Synchronous loads: a page's sync XHR and a service worker's
+  // importScripts() (both detach URL loader throttles to another thread).
+  '/sync.html': `<!doctype html><title>sync</title><script>
+      window.result = (async () => {
+        const x = new XMLHttpRequest();
+        x.open('GET', '/read.html', false);
+        x.send();
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        const sw = reg.installing || reg.waiting || reg.active;
+        await new Promise((r) => { if (sw.state === 'activated') r();
+          sw.addEventListener('statechange', () => sw.state === 'activated' && r()); });
+        return 'xhr ' + x.status + ', worker ' + sw.state;
+      })();
+    </script>`,
   '/read.html': `<!doctype html><script>
       window.result = Promise.resolve(
           (document.cookie.includes('kept') ? 'cookie ' : '') +
@@ -49,6 +76,16 @@ const PAGES = {
     </script>`,
 };
 const server = http.createServer((req, res) => {
+  if (req.url === '/sw.js') {
+    res.writeHead(200, {'content-type': 'text/javascript'});
+    res.end("importScripts('/lib.js'); self.addEventListener('install', () => self.skipWaiting());");
+    return;
+  }
+  if (req.url === '/lib.js') {
+    res.writeHead(200, {'content-type': 'text/javascript'});
+    res.end('self.libLoaded = true;');
+    return;
+  }
   const body = PAGES[req.url.split('?')[0]];
   if (!body) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, {'content-type': 'text/html'});
@@ -112,8 +149,9 @@ try {
   await check('"Continue to site" opens the http page and remembers it', async () => {
     await until(() => tab.eval(`!!document.getElementById('proceed')`), 5000, 'button');
     await tab.eval(`document.getElementById('proceed').click()`);
-    await until(async () => (await tab.url()).startsWith('http://neverssl.com'),
-                20000, 'http://neverssl.com');
+    // neverssl.com hops to random subdomains of itself.
+    await until(async () => /^http:\/\/([a-z0-9-]+\.)?neverssl\.com/.test(await tab.url()),
+                20000, 'http://*.neverssl.com');
     await tab.go('about:blank');
     await sleep(300);
     await tab.go('http://neverssl.com/');
@@ -167,6 +205,15 @@ try {
     expect(r === 'blocked', `script ${r}`);
     return r;
   });
+  await check('Synchronous loads (sync XHR, worker importScripts) work with tracker blocking on', async () => {
+    await load(`${LOCAL}/sync.html`);
+    // If the page's process dies the promise never settles: fail, don't hang.
+    const r = await Promise.race([tab.eval('window.result'),
+        sleep(15000).then(() => 'no answer in 15 s (page process died?)')]);
+    expect(r === 'xhr 200, worker activated', r);
+    return r;
+  });
+
   await check('Tracker blocking off in Settings lets it load', async () => {
     await settings(`document.getElementById('block_trackers').click()`);
     await sleep(800);
@@ -193,6 +240,31 @@ try {
     await until(async () => (await tab.eval('document.title')).includes('Example'),
                 20000, 'example.org over strict DoH');
     return 'strict/cloudflare, example.org loaded';
+  });
+
+  // Fingerprinting --------------------------------------------------------
+  await check('Client hints look like Chromium, without the kernel build', async () => {
+    await load(`${LOCAL}/read.html`);
+    const h = JSON.parse(await tab.eval(`navigator.userAgentData
+        .getHighEntropyValues(['platformVersion', 'fullVersionList', 'architecture'])
+        .then((v) => JSON.stringify(v))`));
+    const brands = h.fullVersionList.map((b) => b.brand).join(', ');
+    expect(h.platform === 'Linux', `platform ${h.platform}`);
+    expect(h.platformVersion === '', `platformVersion "${h.platformVersion}"`);
+    expect(brands.includes('Chromium'), `brands ${brands}`);
+    return `${brands}; platformVersion ""; ${h.architecture}`;
+  });
+  await check('WebRTC hides local interfaces; off restores them', async () => {
+    await load(`${LOCAL}/webrtc.html`);
+    const on = await tab.eval('window.result');
+    expect(on === 0, `${on} host candidates with the setting on`);
+    await settings(`document.getElementById('reduce_fingerprinting').click()`);
+    await sleep(800);
+    await load(`${LOCAL}/webrtc.html`);
+    const off = await tab.eval('window.result');
+    expect(off > 0, `${off} host candidates with the setting off`);
+    await settings(`document.getElementById('reduce_fingerprinting').click()`);
+    return `host candidates: on ${on}, off ${off}`;
   });
 
   // Site data page --------------------------------------------------------

@@ -31,9 +31,21 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kStartup, "restore");
   registry->RegisterStringPref(kWebsiteAppearance, "dark");
   registry->RegisterBooleanPref(kShowBookmarksBar, true);
+  registry->RegisterStringPref(kNewTabPage, "velocity");
+  registry->RegisterStringPref(kNtpBackground, "default");
+  registry->RegisterStringPref(kNtpBackgroundImage, "");  // "png", "jpg"...
+  registry->RegisterIntegerPref(kNtpBackgroundVersion, 0);
+  registry->RegisterIntegerPref(kNtpBackgroundDim, 30);   // percent
+  registry->RegisterStringPref(kNtpShortcuts, "most_visited");
+  registry->RegisterIntegerPref(kNtpMaxTiles, 8);
+  registry->RegisterListPref(kNtpCustomShortcuts);
+  registry->RegisterListPref(kNtpHiddenSites);
+  registry->RegisterBooleanPref(kNtpShowSearch, true);
+  registry->RegisterBooleanPref(kNtpShowClock, true);
   registry->RegisterBooleanPref(kHttpsOnly, true);
   registry->RegisterBooleanPref(kBlockThirdPartyCookies, true);
   registry->RegisterBooleanPref(kBlockTrackers, true);
+  registry->RegisterBooleanPref(kReduceFingerprinting, true);
   registry->RegisterListPref(kTrackerAllowedSites);
   registry->RegisterStringPref(kPerformanceProfile, "auto");
   registry->RegisterIntegerPref(kFreezeAfterMinutes, 5);
@@ -59,7 +71,8 @@ GURL SearchURL(const SearchEngine& engine, std::string_view query) {
 std::optional<base::Value> ValidateSetting(std::string_view key,
                                            const base::Value& value) {
   if (key == kShowBookmarksBar || key == kHttpsOnly ||
-      key == kBlockThirdPartyCookies || key == kBlockTrackers) {
+      key == kBlockThirdPartyCookies || key == kBlockTrackers ||
+      key == kReduceFingerprinting) {
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
   }
@@ -79,6 +92,8 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
     }
     return std::nullopt;
   }
+  if (key == kNewTabPage && IsOneOf(v, {"velocity", "blank"}))
+    return value.Clone();
   if (key == kStartup && IsOneOf(v, {"restore", "new_tab"}))
     return value.Clone();
   if (key == kPerformanceProfile &&

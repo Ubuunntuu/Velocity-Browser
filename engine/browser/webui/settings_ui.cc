@@ -31,6 +31,7 @@
 #include "velocity/browser/secure_dns.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "velocity/browser/fingerprinting.h"
 #include "velocity/browser/velocity_window.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/webui/settings_resources.h"
@@ -149,10 +150,17 @@ class SettingsHandler : public content::WebUIMessageHandler {
   void HandleOpenPage(const base::ListValue& args) {
     if (args.size() != 2 || !args[1].is_string()) return;
     const std::string& page = args[1].GetString();
-    if (page != "performance" && page != "gpu" && page != "site-data")
+    if (page != "performance" && page != "gpu" && page != "site-data" &&
+        page != "newtab") {
       return;
+    }
     GURL url = VelocityPageURL(page);
     if (!VelocityToInternalURL(&url)) return;
+    if (page == "newtab") {  // with its customize panel open
+      GURL::Replacements r;
+      r.SetRefStr("customize");
+      url = url.ReplaceComponents(r);
+    }
     web_ui()->GetWebContents()->GetController().LoadURL(
         url, content::Referrer(), ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
         std::string());
@@ -166,11 +174,13 @@ class SettingsHandler : public content::WebUIMessageHandler {
     base::DictValue d;
     d.Set("search_engine", p->GetString(prefs::kSearchEngine));
     d.Set("startup", p->GetString(prefs::kStartup));
+    d.Set("new_tab_page", p->GetString(prefs::kNewTabPage));
     d.Set("website_appearance", p->GetString(prefs::kWebsiteAppearance));
     d.Set("show_bookmarks_bar", p->GetBoolean(prefs::kShowBookmarksBar));
     d.Set("https_only", p->GetBoolean(prefs::kHttpsOnly));
     d.Set("block_third_party_cookies",
           p->GetBoolean(prefs::kBlockThirdPartyCookies));
+    d.Set("reduce_fingerprinting", p->GetBoolean(prefs::kReduceFingerprinting));
     d.Set("block_trackers", p->GetBoolean(prefs::kBlockTrackers));
     if (ProfileManager* pm = ProfileManager::Get()) {
       d.Set("dns_mode", pm->local_state()->GetString(kDnsModePref));
@@ -216,6 +226,8 @@ class SettingsHandler : public content::WebUIMessageHandler {
       if (pref == prefs::kBlockTrackers) {
         if (TrackerBlocker* b = TrackerBlocker::Get()) b->PolicyChanged(context());
       }
+      if (pref == prefs::kReduceFingerprinting)
+        ApplyFingerprintingDefensesToProfile(context());
       if (pref == prefs::kBlockThirdPartyCookies) {
         // Live, for this profile and its private windows (which share
         // settings); new network contexts read the setting themselves.

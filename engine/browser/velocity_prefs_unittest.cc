@@ -20,6 +20,12 @@ TEST(Settings, OnlyKnownKeysAndValuesAccepted) {
   EXPECT_FALSE(ValidateSetting(prefs::kHttpsOnly, base::Value("off")));
   EXPECT_TRUE(ValidateSetting(prefs::kBlockThirdPartyCookies, base::Value(true)));
   EXPECT_FALSE(ValidateSetting(prefs::kBlockThirdPartyCookies, base::Value(0)));
+  EXPECT_TRUE(ValidateSetting(prefs::kReduceFingerprinting, base::Value(false)));
+  EXPECT_TRUE(ValidateSetting(prefs::kNewTabPage, base::Value("blank")));
+  EXPECT_FALSE(ValidateSetting(prefs::kNewTabPage, base::Value("https://evil")));
+  // The new tab page writes its own settings; Settings can't.
+  EXPECT_FALSE(ValidateSetting(prefs::kNtpBackground, base::Value("default")));
+  EXPECT_FALSE(ValidateSetting(prefs::kReduceFingerprinting, base::Value("no")));
   EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(1)));
   EXPECT_TRUE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(0)));
   EXPECT_FALSE(ValidateSetting(prefs::kFreezeAfterMinutes, base::Value(30)));

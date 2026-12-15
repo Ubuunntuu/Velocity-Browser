@@ -29,8 +29,9 @@ for i in $(seq 0 "$RUNS"); do
   # Private D-Bus: the hidden KWin must never touch the desktop session bus
   # (it would register, then on exit deactivate, the real KWin shortcuts
   # such as Alt+Tab).
-  timeout 90 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+  timeout 90 env -u DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$launcher" >/dev/null 2>&1 || true
+  "$REPO/scripts/lib/reap_hidden_sessions.sh"
   line=$(tail -1 "$OUT/result$i" 2>/dev/null || echo "NA 0 0 0")
   [[ -n "${BENCH_DETAIL:-}" ]] && grep '^detail' "$OUT/result$i" | sed 's/^detail/    /' || true
   read -r ms uss pss n <<<"$line"

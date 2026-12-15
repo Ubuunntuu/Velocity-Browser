@@ -17,6 +17,8 @@
 #include "velocity/browser/profile_manager.h"
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/shutdown_signals.h"
+#include "ui/base/clipboard/clipboard.h"
+#include "ui/ozone/public/ozone_platform.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_views_delegate.h"
@@ -35,12 +37,29 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "velocity/browser/webui/gpu_ui.h"
 #include "velocity/browser/webui/not_secure_ui.h"
+#include "velocity/browser/webui/new_tab_ui.h"
 #include "velocity/browser/webui/site_data_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
 #include "velocity/browser/webui/history_ui.h"
 
 namespace velocity {
+
+namespace {
+
+// Logout, system shutdown, SIGTERM, or the display server going away: save
+// everything while all windows still exist, then close them the normal way
+// (as if the user clicked ×). The last window to go quits the main loop, so
+// PostMainMessageLoopRun and native window cleanup still run.
+void ShutDownGracefully() {
+  if (ProfileManager* profiles = ProfileManager::Get()) {
+    profiles->FlushAllSessions();
+    profiles->set_shutting_down();
+  }
+  VelocityWindow::CloseAllWindows();
+}
+
+}  // namespace
 
 VelocityBrowserMainParts::VelocityBrowserMainParts() = default;
 VelocityBrowserMainParts::~VelocityBrowserMainParts() = default;
@@ -74,6 +93,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<NotSecureUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<SiteDataUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<NewTabUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
   // Encryption key for profile data: the desktop keyring via the freedesktop
@@ -143,16 +164,15 @@ void VelocityBrowserMainParts::WillRunMainMessageLoop(
   // Logout / system shutdown / kill: leave the main loop normally so
   // PostMainMessageLoopRun saves everything (instead of dying mid-write).
   InstallShutdownSignalHandlers(
-      base::BindOnce([] {
-        // Save everything while all windows still exist, then close them
-        // the normal way (as if the user clicked ×). The last window to go
-        // quits the main loop, so native window cleanup still runs.
-        if (ProfileManager* profiles = ProfileManager::Get()) {
-          profiles->FlushAllSessions();
-          profiles->set_shutting_down();
-        }
-        VelocityWindow::CloseAllWindows();
-      }),
+      base::BindOnce(&ShutDownGracefully),
+      base::SingleThreadTaskRunner::GetCurrentDefault());
+}
+
+void VelocityBrowserMainParts::PostCreateMainMessageLoop() {
+  // The display server went away (KWin crashed or restarted, X server
+  // died): save and quit instead of lingering without windows.
+  ui::OzonePlatform::GetInstance()->PostCreateMainMessageLoop(
+      base::BindOnce(&ShutDownGracefully),
       base::SingleThreadTaskRunner::GetCurrentDefault());
 }
 
@@ -169,6 +189,15 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   profiles_.reset();  // private profile first, then the regular one
   performance_.reset();
   views_delegate_.reset();
+  // Wayland: close the display connection while the message loop that
+  // watches its socket still exists (otherwise the watch outlives the loop;
+  // developer builds flag that as a dangling pointer at exit). Its other
+  // users go first: the clipboard (content would destroy it later) and the
+  // screen. No-op on X11.
+  ui::Clipboard::OnPreShutdownForCurrentThread();
+  ui::Clipboard::DestroyClipboardForCurrentThread();
+  screen_.reset();
+  ui::OzonePlatform::GetInstance()->PostMainMessageLoopRun();
 }
 
 }  // namespace velocity

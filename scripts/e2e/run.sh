@@ -13,8 +13,9 @@ node "$DIR/$SUITE.mjs" > "$OUT/result.txt" 2>&1
 echo \$? > "$OUT/status"
 EOS
 chmod +x "$OUT/session.sh"
-timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 \
+timeout 600 env -u DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session -- kwin_wayland --virtual --width 1280 \
   --height 800 --no-lockscreen --exit-with-session "$OUT/session.sh" \
   >/dev/null 2>&1 || true
+"$DIR/../lib/reap_hidden_sessions.sh"
 cat "$OUT/result.txt" 2>/dev/null || echo "FAIL  no result (session didn't run)"
 exit "$(cat "$OUT/status" 2>/dev/null || echo 1)"

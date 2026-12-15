@@ -1,12 +1,15 @@
 #include "velocity/app/velocity_main_delegate.h"
 
 #include "base/command_line.h"
+#include "base/environment.h"
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "ui/base/resource/resource_bundle.h"
 #include "velocity/browser/velocity_content_browser_client.h"
 #include "velocity/renderer/velocity_content_renderer_client.h"
+#include "velocity/common/display_platform.h"
 #include "velocity/common/security_flags.h"
 #include "velocity/common/velocity_content_client.h"
 
@@ -26,6 +29,24 @@ std::optional<int> VelocityMainDelegate::BasicStartupComplete() {
   if (!cl.HasSwitch("type") && !IsCommandLineSecure(cl, &bad)) {
     LOG(ERROR) << "VELOCITY refuses insecure switch: --" << bad;
     return 1;
+  }
+  // Pick the display backend (see display_platform.h). Set here, before
+  // the display is opened; the GPU process inherits the switch.
+  if (!cl.HasSwitch("type") && !cl.HasSwitch("ozone-platform")) {
+    std::unique_ptr<base::Environment> env = base::Environment::Create();
+    DisplayEnvironment de;
+    de.wayland_display = env->GetVar("WAYLAND_DISPLAY").value_or("");
+    de.session_type = env->GetVar("XDG_SESSION_TYPE").value_or("");
+    de.x11_display = env->GetVar("DISPLAY").value_or("");
+    de.desktop = env->GetVar("XDG_CURRENT_DESKTOP").value_or("");
+    // A tmpfs stat, once, before any thread exists.
+    de.nvidia_driver =
+        base::PathExists(base::FilePath("/proc/driver/nvidia/version"));
+    const std::string platform = PickDisplayPlatform(de);
+    if (!platform.empty()) {
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          "ozone-platform", platform);
+    }
   }
   return std::nullopt;
 }

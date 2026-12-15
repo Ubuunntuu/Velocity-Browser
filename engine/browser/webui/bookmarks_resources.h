@@ -27,6 +27,7 @@ inline constexpr char kBookmarksHtml[] = R"HTML(<!doctype html>
 
 inline constexpr char kBookmarksCss[] = R"CSS(
 :root { color-scheme: dark; }
+[hidden] { display: none !important; }
 body { margin: 0; background: #14151a; color: #e6e8ef;
        font: 14px system-ui, sans-serif; }
 header { position: sticky; top: 0; display: flex; gap: 12px;

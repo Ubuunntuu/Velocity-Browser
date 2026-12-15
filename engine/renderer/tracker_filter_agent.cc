@@ -108,6 +108,13 @@ class Receiver : public mojom::TrackerFilter {
 
 class TrackerThrottle : public blink::URLLoaderThrottle {
  public:
+  // Synchronous loads (sync XHR, a service worker's importScripts()) run
+  // their throttles on another thread. Nothing here is bound to a thread:
+  // the list is read through a lock-protected, thread-safe refcounted
+  // snapshot. (The base class treats a missing override as unreachable,
+  // which crashed YouTube's service worker.)
+  void DetachFromCurrentSequence() override {}
+
   void WillStartRequest(network::ResourceRequest* request,
                         bool* defer) override {
     initiator_ = request->request_initiator

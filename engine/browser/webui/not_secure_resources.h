@@ -32,6 +32,7 @@ inline constexpr char kNotSecureHtml[] = R"HTML(<!doctype html>
 
 inline constexpr char kNotSecureCss[] = R"CSS(
 :root { color-scheme: dark; }
+[hidden] { display: none !important; }
 body { margin: 0; background: #14151a; color: #e6e8ef;
        font: 15px system-ui, sans-serif; }
 main { max-width: 560px; margin: 12vh auto 0; padding: 0 24px; }

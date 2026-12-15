@@ -13,15 +13,25 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
 <script src="settings.js" defer></script>
 </head>
 <body>
-<header><h1>Settings</h1></header>
+<nav id="sidebar" aria-label="Settings sections">
+  <h1>Settings</h1>
+  <input id="find" type="search" placeholder="Search settings" aria-label="Search settings">
+  <a href="#general" data-page="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.5 7.5 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.5 7.5 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.5 7.5 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>General</a>
+  <a href="#appearance" data-page="appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c.8 0 1.5-.7 1.5-1.5 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>Appearance</a>
+  <a href="#performance" data-page="performance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>Performance</a>
+  <a href="#privacy" data-page="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/></svg>Privacy &amp; security</a>
+  <a href="#about" data-page="about"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>About VELOCITY</a>
+</nav>
 <main>
-  <section>
+  <h2 id="page-title" class="page-title"></h2>
+  <p id="no-results" class="hint" hidden>No settings match your search.</p>
+  <section data-page="general">
     <h2>Search engine</h2>
     <p class="hint">Used when you type words in the address bar.</p>
     <div id="engines" class="choices" role="radiogroup" aria-label="Search engine"></div>
   </section>
 
-  <section>
+  <section data-page="general">
     <h2>On startup</h2>
     <div class="choices" role="radiogroup" aria-label="On startup">
       <label><input type="radio" name="startup" value="restore">
@@ -31,8 +41,19 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     </div>
   </section>
 
-  <section>
-    <h2>Appearance</h2>
+  <section data-page="appearance">
+    <h2>New tabs</h2>
+    <div class="choices" role="radiogroup" aria-label="New tabs show">
+      <label><input type="radio" name="new_tab_page" value="velocity">
+        VELOCITY new tab page (clock, search, shortcuts)</label>
+      <label><input type="radio" name="new_tab_page" value="blank">
+        Blank page</label>
+    </div>
+    <button id="open-newtab" type="button">Customize new tab page</button>
+  </section>
+
+  <section data-page="appearance">
+    <h2>Theme and toolbar</h2>
     <p class="hint">Websites that support it follow this theme.</p>
     <div class="choices" role="radiogroup" aria-label="Website appearance">
       <label><input type="radio" name="website_appearance" value="dark"> Dark</label>
@@ -42,7 +63,7 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       Show bookmarks bar <span class="kbd">Ctrl+Shift+B</span></label>
   </section>
 
-  <section>
+  <section data-page="performance">
     <h2>Performance</h2>
     <p class="hint">What VELOCITY does with tabs you aren't looking at.
       Frozen tabs pause and resume instantly; suspended tabs free their
@@ -85,7 +106,7 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     <button id="open-gpu" type="button">Graphics diagnostics</button>
   </section>
 
-  <section>
+  <section data-page="privacy">
     <h2>Privacy</h2>
     <label class="toggle"><input type="checkbox" id="https_only">
       <span>HTTPS-only mode<small>Load sites securely and warn before
@@ -97,6 +118,11 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <span>Block trackers<small>Stops known tracking scripts and pixels
         from other companies (EasyPrivacy list). Turn it off for a single
         site with the shield button in the toolbar</small></span></label>
+    <label class="toggle"><input type="checkbox" id="reduce_fingerprinting">
+      <span>Reduce fingerprinting<small>Video calls and other WebRTC pages
+        only see the network connection you browse with, not your others
+        (like your real address while a VPN is on). This makes you harder
+        to recognise, not anonymous</small></span></label>
     <button id="open-site-data" type="button">See and remove site data</button>
     <div class="sub">Secure DNS</div>
     <p class="hint">Looks up site addresses over an encrypted connection, so
@@ -122,7 +148,7 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     </div>
   </section>
 
-  <section>
+  <section data-page="privacy">
     <h2>Clear browsing data</h2>
     <div class="row">
       <label for="range">Time range</label>
@@ -143,6 +169,15 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     <button id="clear" type="button">Clear data</button>
     <span id="clear-status" role="status"></span>
   </section>
+
+  <section data-page="about">
+    <h2>VELOCITY</h2>
+    <p class="hint">A fast, private browser built on the Chromium engine.</p>
+    <div class="facts">
+      <span>Engine</span><span id="engine-version">Chromium</span>
+      <span>Platform</span><span id="platform">Linux</span>
+    </div>
+  </section>
 </main>
 </body>
 </html>
@@ -150,12 +185,36 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
 
 inline constexpr char kSettingsCss[] = R"CSS(
 :root { color-scheme: dark; }
+[hidden] { display: none !important; }
 body { margin: 0; background: #14151a; color: #e6e8ef;
        font: 14px system-ui, sans-serif; }
-header { position: sticky; top: 0; padding: 14px 24px; background: #1f2129;
-         border-bottom: 1px solid #262934; z-index: 1; }
-h1 { font-size: 18px; font-weight: 600; margin: 0; }
-main { max-width: 680px; margin: 0 auto; padding: 8px 24px 48px; }
+#sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 240px;
+           box-sizing: border-box; padding: 18px 12px; background: #1a1c23;
+           border-right: 1px solid #262934; display: flex;
+           flex-direction: column; gap: 2px; overflow-y: auto; }
+#sidebar h1 { font-size: 18px; font-weight: 600; margin: 0 10px 12px; }
+#find { margin: 0 4px 12px; padding: 8px 12px; border-radius: 8px;
+        border: 1px solid #2e3240; background: #14151a; color: inherit;
+        font: inherit; }
+#find:focus { outline: none; border-color: #3d8bff; }
+#sidebar a { display: flex; align-items: center; gap: 12px; padding: 9px 12px;
+             border-radius: 8px; color: #c8cbd6; text-decoration: none; }
+#sidebar a svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+#sidebar a:hover { background: #22252f; color: #e6e8ef; }
+#sidebar a[aria-current="page"] { background: #24304a; color: #fff; }
+#sidebar a[aria-current="page"] svg { color: #7aa2ff; }
+#sidebar a:focus-visible, #find:focus-visible { outline: 2px solid #3d8bff;
+                                                outline-offset: 1px; }
+main { margin-left: 240px; max-width: 720px; padding: 22px 36px 48px; }
+.page-title { font-size: 22px; font-weight: 600; margin: 4px 0 4px; }
+.facts { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px;
+         margin: 6px 8px; }
+.facts span:nth-child(odd) { color: #8a8fa0; }
+@media (max-width: 720px) {
+  #sidebar { position: static; width: auto; border-right: 0;
+             border-bottom: 1px solid #262934; }
+  main { margin-left: 0; padding: 16px; }
+}
 section { background: #1a1c23; border: 1px solid #262934; border-radius: 12px;
           padding: 16px 18px; margin-top: 16px; }
 h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
@@ -284,6 +343,7 @@ async function init() {
   }
   radioGroup('search_engine', s.search_engine);
   radioGroup('startup', s.startup);
+  radioGroup('new_tab_page', s.new_tab_page);
   radioGroup('website_appearance', s.website_appearance);
   const custom = document.getElementById('custom');
   const showCustom = (v) => custom.hidden = v !== 'custom';
@@ -294,7 +354,8 @@ async function init() {
 
   renderTrackerSites(s.tracker_allowed_sites);
   setupDns(s);
-  for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers']) {
+  for (const key of ['https_only', 'block_third_party_cookies', 'block_trackers',
+                   'reduce_fingerprinting']) {
     const box = document.getElementById(key);
     box.checked = s[key];
     box.addEventListener('change', () => send('set', key, box.checked));
@@ -343,11 +404,57 @@ clear.addEventListener('click', async () => {
 
 document.getElementById('open-performance')
     .addEventListener('click', () => send('openPage', 'performance'));
+document.getElementById('open-newtab')
+    .addEventListener('click', () => send('openPage', 'newtab'));
 document.getElementById('open-site-data')
     .addEventListener('click', () => send('openPage', 'site-data'));
 document.getElementById('open-gpu')
     .addEventListener('click', () => send('openPage', 'gpu'));
 
+
+// Sidebar: one group of settings at a time (velocity://settings/#privacy),
+// or every match while searching.
+const PAGES = {general: 'General', appearance: 'Appearance',
+               performance: 'Performance', privacy: 'Privacy & security',
+               about: 'About VELOCITY'};
+const sections = [...document.querySelectorAll('main > section[data-page]')];
+const links = [...document.querySelectorAll('#sidebar a[data-page]')];
+function currentPage() {
+  const p = location.hash.slice(1);
+  return p in PAGES ? p : 'general';
+}
+function showPage() {
+  const query = document.getElementById('find').value.trim().toLowerCase();
+  const page = currentPage();
+  let shown = 0;
+  for (const s of sections) {
+    const match = query ? s.textContent.toLowerCase().includes(query)
+                        : s.dataset.page === page;
+    s.hidden = !match;
+    if (match) shown++;
+  }
+  for (const a of links) {
+    if (!query && a.dataset.page === page) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  document.getElementById('page-title').textContent =
+      query ? 'Search results' : PAGES[page];
+  document.getElementById('no-results').hidden = !query || shown > 0;
+}
+addEventListener('hashchange', () => {
+  document.getElementById('find').value = '';
+  showPage();
+  window.scrollTo(0, 0);
+});
+document.getElementById('find').addEventListener('input', showPage);
+showPage();
+// About: from the engine itself (no network).
+navigator.userAgentData?.getHighEntropyValues(['fullVersionList', 'platform'])
+    .then((v) => {
+      const c = v.fullVersionList?.find((b) => b.brand === 'Chromium');
+      if (c) document.getElementById('engine-version').textContent = 'Chromium ' + c.version;
+      if (v.platform) document.getElementById('platform').textContent = v.platform;
+    });
 init();
 )JS";
 

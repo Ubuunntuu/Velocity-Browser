@@ -19,11 +19,29 @@ inline constexpr char kStartup[] = "velocity.startup";  // "restore"|"new_tab"
 inline constexpr char kWebsiteAppearance[] =
     "velocity.website_appearance";  // "dark"|"light"
 inline constexpr char kShowBookmarksBar[] = "velocity.show_bookmarks_bar";
+// New tabs: "velocity" (velocity://newtab) or "blank".
+inline constexpr char kNewTabPage[] = "velocity.new_tab_page";
+// velocity://newtab customization (new_tab_page.h). Written only by that
+// page's handler, which validates every value.
+inline constexpr char kNtpBackground[] = "velocity.ntp.background";
+inline constexpr char kNtpBackgroundImage[] = "velocity.ntp.background_image";
+inline constexpr char kNtpBackgroundVersion[] =
+    "velocity.ntp.background_version";
+inline constexpr char kNtpBackgroundDim[] = "velocity.ntp.background_dim";
+inline constexpr char kNtpShortcuts[] = "velocity.ntp.shortcuts";
+inline constexpr char kNtpMaxTiles[] = "velocity.ntp.max_tiles";
+inline constexpr char kNtpCustomShortcuts[] = "velocity.ntp.custom_shortcuts";
+inline constexpr char kNtpHiddenSites[] = "velocity.ntp.hidden_sites";
+inline constexpr char kNtpShowSearch[] = "velocity.ntp.show_search";
+inline constexpr char kNtpShowClock[] = "velocity.ntp.show_clock";
 // Privacy (both on by default).
 inline constexpr char kHttpsOnly[] = "velocity.https_only";
 inline constexpr char kBlockThirdPartyCookies[] =
     "velocity.block_third_party_cookies";
 inline constexpr char kBlockTrackers[] = "velocity.block_trackers";
+// WebRTC limited to the default route (fingerprinting.h). On by default.
+inline constexpr char kReduceFingerprinting[] =
+    "velocity.reduce_fingerprinting";
 // Sites (registrable domains) where the user turned tracker blocking off.
 // Changed only through TrackerBlocker::SetAllowedOn, never from pages.
 inline constexpr char kTrackerAllowedSites[] = "velocity.tracker_allowed_sites";

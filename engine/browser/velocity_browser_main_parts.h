@@ -22,6 +22,7 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
 
   void ToolkitInitialized() override;
   int PreMainMessageLoopRun() override;
+  void PostCreateMainMessageLoop() override;
   void WillRunMainMessageLoop(
       std::unique_ptr<base::RunLoop>& run_loop) override;
   void PostMainMessageLoopRun() override;

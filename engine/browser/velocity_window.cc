@@ -41,6 +41,9 @@
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/view_class_properties.h"
 #include "content/public/browser/page_navigator.h"
+#include "velocity/browser/crashed_page.h"
+#include "velocity/browser/fingerprinting.h"
+#include "velocity/browser/new_tab_page.h"
 #include "velocity/browser/bookmark_bar_view.h"
 #include "velocity/browser/bubble_toggle.h"
 #include "velocity/browser/downloads_bubble.h"
@@ -205,6 +208,22 @@ base::OnceClosure& QuitClosure() {
 }
 }  // namespace
 
+namespace {
+
+// New tabs (blank or velocity://newtab) show an empty, focused address bar.
+bool IsBlankPage(const GURL& url) {
+  return url.is_empty() || url.IsAboutBlank() || IsNewTabPageURL(url);
+}
+
+// Not worth keeping for Ctrl+Shift+T.
+bool IsUntouchedNewTab(const TabState& tab) {
+  return tab.navigations.empty() ||
+         (tab.navigations.size() == 1 &&
+          IsNewTabPageURL(tab.navigations[0].virtual_url()));
+}
+
+}  // namespace
+
 GURL OmniboxTextToURL(const std::string& raw,
                       const prefs::SearchEngine& engine) {
   std::string text(base::TrimWhitespaceASCII(raw, base::TRIM_ALL));
@@ -307,6 +326,8 @@ VelocityWindow* VelocityWindow::Create(
     if (url.is_valid()) {
       contents->GetController().LoadURLWithParams(
           content::NavigationController::LoadURLParams(url));
+    } else {
+      OpenNewTabPage(contents);
     }
   } else {
     self->SelectTab(std::min(self->workspaces_[self->current_ws_].active,
@@ -320,7 +341,7 @@ VelocityWindow* VelocityWindow::Create(
   }
   self->widget_->Show();
   const GURL& shown = self->active()->GetVisibleURL();
-  if (shown.is_empty() || shown.IsAboutBlank()) {
+  if (IsBlankPage(shown)) {
     self->FocusOmnibox();
   } else {
     self->ActiveWebView()->RequestFocus();
@@ -766,10 +787,13 @@ int VelocityWindow::IndexOf(const content::WebContents* contents) const {
 
 std::unique_ptr<content::WebContents> VelocityWindow::NewContents(
     scoped_refptr<content::SiteInstance> site) {
-  return site ? content::WebContents::Create(
-                    content::WebContents::CreateParams(browser_context_, site))
-              : content::WebContents::Create(
-                    content::WebContents::CreateParams(browser_context_));
+  std::unique_ptr<content::WebContents> contents =
+      site ? content::WebContents::Create(
+                 content::WebContents::CreateParams(browser_context_, site))
+           : content::WebContents::Create(
+                 content::WebContents::CreateParams(browser_context_));
+  ApplyFingerprintingDefenses(contents.get());  // before anything loads
+  return contents;
 }
 
 content::WebContents* VelocityWindow::AddTab(
@@ -779,6 +803,7 @@ content::WebContents* VelocityWindow::AddTab(
   index = std::min(index, tabs_.size());
   contents->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(contents.get());
+  ApplyFingerprintingDefenses(contents.get());  // popups made by Chromium
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if ((foreground || tabs_.size() == 1) && !restoring_) {
@@ -806,7 +831,7 @@ void VelocityWindow::SelectTab(size_t index) {
   UpdateToolbar();
   UpdateTabStrip();
   const GURL& url = active()->GetVisibleURL();
-  if (url.is_empty() || url.IsAboutBlank()) {
+  if (IsBlankPage(url)) {
     FocusOmnibox();
   } else {
     ActiveWebView()->RequestFocus();
@@ -824,7 +849,7 @@ void VelocityWindow::CloseTab(size_t index) {
   // Remember it for Ctrl+Shift+T (pages only; an untouched new tab isn't
   // worth reopening).
   TabState closed = CaptureTab(tabs_[index].get());
-  if (!closed.navigations.empty()) {
+  if (!IsUntouchedNewTab(closed)) {
     closed_tabs_.push_back({std::move(closed), index});
     if (closed_tabs_.size() > kMaxClosedTabs)
       closed_tabs_.erase(closed_tabs_.begin());
@@ -1029,7 +1054,7 @@ void VelocityWindow::SwitchWorkspace(size_t index) {
   ws.tabs.clear();
   split_ = ws.split;
   if (tabs_.empty()) {
-    AddTab(NewContents(), 0, /*foreground=*/true);
+    OpenNewTabPage(AddTab(NewContents(), 0, /*foreground=*/true));
   } else {
     SelectTab(std::min(ws.active, tabs_.size() - 1));
   }
@@ -1060,7 +1085,7 @@ void VelocityWindow::DeleteWorkspace(size_t index) {
   // Its tabs close; each can still be reopened with Ctrl+Shift+T.
   for (auto& tab : workspaces_[index].tabs) {
     TabState closed = CaptureTab(tab.get());
-    if (!closed.navigations.empty())
+    if (!IsUntouchedNewTab(closed))
       closed_tabs_.push_back({std::move(closed), tabs_.size()});
   }
   while (closed_tabs_.size() > kMaxClosedTabs) closed_tabs_.erase(closed_tabs_.begin());
@@ -1231,7 +1256,7 @@ bool VelocityWindow::SuspendTab(
 }
 
 void VelocityWindow::NewTab() {
-  AddTab(NewContents(), tabs_.size(), /*foreground=*/true);
+  OpenNewTabPage(AddTab(NewContents(), tabs_.size(), /*foreground=*/true));
 }
 
 void VelocityWindow::ShowInternalPage(const char* host) {
@@ -1397,6 +1422,36 @@ views::WebView* VelocityWindow::ActiveWebView() {
              : web_view_.get();
 }
 
+void VelocityWindow::UpdateCrashedOverlays() {
+  const std::array<views::WebView*, 2> views = {web_view_.get(),
+                                                split_view_.get()};
+  for (size_t i = 0; i < views.size(); ++i) {
+    views::WebView* view = views[i];
+    if (!view) continue;
+    content::WebContents* wc = view->web_contents();
+    const uintptr_t id = reinterpret_cast<uintptr_t>(wc);
+    // SetWebContents() drops the overlay when the view shows another page.
+    if (crash_overlay_for_[i] != id) crash_overlay_for_[i] = 0;
+    const bool crashed = wc && wc->IsCrashed();
+    if (crashed && !crash_overlay_for_[i]) {
+      view->TakeCrashedOverlayView(MakeCrashedPage(
+          wc->GetCrashedStatus(),
+          base::BindRepeating(
+              [](base::WeakPtr<content::WebContents> page) {
+                if (page) {
+                  page->GetController().Reload(content::ReloadType::NORMAL,
+                                               /*check_for_repost=*/true);
+                }
+              },
+              wc->GetWeakPtr())));
+      crash_overlay_for_[i] = id;
+    } else if (!crashed && crash_overlay_for_[i]) {
+      view->TakeCrashedOverlayView(nullptr);  // shows the page again
+      crash_overlay_for_[i] = 0;
+    }
+  }
+}
+
 void VelocityWindow::UpdatePageViews() {
   content::WebContents* left = active();
   content::WebContents* right = nullptr;
@@ -1418,6 +1473,7 @@ void VelocityWindow::UpdatePageViews() {
     split_view_->SetWebContents(nullptr);
   web_view_->SetWebContents(left);
   split_view_->SetWebContents(right);
+  UpdateCrashedOverlays();
   if (right) right->GetController().LoadIfNecessary();
 
   const bool split = right != nullptr;
@@ -1441,7 +1497,7 @@ void VelocityWindow::ToggleSplit() {
     split_.reset();  // back to one page: the active half stays
   } else {
     if (tabs_.size() == 1)  // nothing to pair with: open a new tab
-      AddTab(NewContents(), 1, /*foreground=*/false);
+      OpenNewTabPage(AddTab(NewContents(), 1, /*foreground=*/false));
     const size_t other = active_index_ + 1 < tabs_.size() ? active_index_ + 1
                                                           : active_index_ - 1;
     // Left/right follow tab-strip order.
@@ -1483,7 +1539,7 @@ void VelocityWindow::UpdateToolbar() {
   // "editing": the omnibox can keep focus across a navigation.)
   if (!omnibox_edited_) {
     const GURL& url = wc->GetVisibleURL();
-    std::u16string text = url.is_empty() || url.IsAboutBlank()
+    std::u16string text = IsBlankPage(url)
                               ? std::u16string()
                               : base::UTF8ToUTF16(url.spec());
     if (omnibox_->GetText() != text) omnibox_->SetText(text);
@@ -1717,6 +1773,7 @@ void VelocityWindow::NavigationStateChanged(content::WebContents* source,
     if (auto* store = session_store()) store->MarkDirty();
   }
   if (source == active()) UpdateToolbar();
+  if (changed & content::INVALIDATE_TYPE_TAB) UpdateCrashedOverlays();
   UpdateTabStrip();
 }
 

@@ -22,6 +22,7 @@ inline constexpr char kDownloadsHtml[] = R"HTML(<!doctype html>
 
 inline constexpr char kDownloadsCss[] = R"CSS(
 :root { color-scheme: dark; }
+[hidden] { display: none !important; }
 body { margin: 0; background: #14151a; color: #e6e8ef;
        font: 14px system-ui, sans-serif; }
 header { position: sticky; top: 0; display: flex; gap: 14px;

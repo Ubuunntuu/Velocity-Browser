@@ -54,6 +54,7 @@ inline constexpr char kPerformanceHtml[] = R"HTML(<!doctype html>
 
 inline constexpr char kPerformanceCss[] = R"CSS(
 :root { color-scheme: dark; }
+[hidden] { display: none !important; }
 body { margin: 0; background: #14151a; color: #e6e8ef;
        font: 14px system-ui, sans-serif; }
 header { position: sticky; top: 0; padding: 14px 24px; background: #1f2129;

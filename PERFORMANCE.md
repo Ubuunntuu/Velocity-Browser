@@ -13,6 +13,12 @@ BENCH_DETAIL=1 scripts/bench.sh 1      # per-process memory breakdown
 - Each run starts VELOCITY in a hidden `kwin_wayland --virtual` session
   (real Wayland, nothing appears on screen) with a throwaway
   `--user-data-dir`, so runs never touch your profile.
+  - **Correction (2026-12-14):** until the native-Wayland fix that day,
+    VELOCITY ignored `WAYLAND_DISPLAY` and opened through XWayland on the
+    *real* desktop (`DISPLAY=:0`), so "hidden" runs weren't hidden and every
+    VELOCITY number below that date was measured under XWayland, on a
+    visible screen. Stock Chromium (Chrome for Testing) picks Wayland itself
+    and did run hidden. See "Native Wayland" below.
 - **Startup** = wall-clock time from launching the binary to the first tab's
   first visually non-empty paint. VELOCITY logs the paint time
   (`startup_metrics.cc`); the script subtracts its own launch time.
@@ -107,8 +113,64 @@ has `chrome_pgo_phase = 0`. The checkout names the official Linux profile
 for this exact branch (`chrome/build/linux.pgo.txt`, 92 MB, fetched by the
 `checkout_pgo_profiles` gclient hook).
 
-**Next:** PGO release build, then re-run Speedometer to see how much of
-the 32% it closes.
+**Not a like-for-like comparison** (found later the same day): VELOCITY ran
+through XWayland on the real desktop, stock Chromium on native Wayland in
+the hidden session. These two rows are kept for the record; see the re-run
+below.
+
+### Native Wayland (2026-12-14)
+
+A Content API embedder gets Chromium's default display backend, the first
+one compiled in: X11. On KDE Wayland that meant XWayland (Chrome detects
+Wayland itself; VELOCITY now does the same, `common/display_platform.cc`).
+Found when a PGO benchmark run produced no result for either browser:
+VELOCITY's pages reported `document.hidden = true` (its windows were on
+the real desktop while the screen was idle) and rendered 0 frames.
+
+| Hidden KWin session, rAF probe | Frames in 4 s | `document.hidden` |
+|---|---|---|
+| VELOCITY before (X11 → real desktop) | 0 | true |
+| VELOCITY after (native Wayland) | 232–239 | false |
+| Stock Chromium | 220–340 | false |
+
+Stock Chromium's own runs in that attempt also produced no result for a
+separate reason: in a fresh hidden session Chrome waits on a keyring prompt
+nobody can answer, so pages never commit. It now gets
+`--password-store=basic` (no effect on rendering or JavaScript speed).
+
+**Correction, same day:** native Wayland turned out to be worse on this
+machine. On the real desktop (240 Hz DP-1, NVIDIA 620.70, KWin 6.8.3) KWin
+reports every Wayland frame as "discarded" (372/373; 0 presented), so
+Chromium can't learn the refresh rate:
+
+| Real desktop, rAF probe, 4 s | VELOCITY | Stock Chrome 159 |
+|---|---|---|
+| Wayland | 234 frames (~58 fps) | 208 (~52 fps) |
+| X11 / XWayland | 952 (~238 fps) | 922 (~230 fps) |
+
+An earlier note here called the X11 rate "wasted frames"; it is the
+monitor's real 240 Hz. VELOCITY now uses X11 on KDE + NVIDIA
+(`common/display_platform.cc`); verified with no flags: ~237 fps.
+
+### Web benchmarks re-run: PGO + native Wayland (2026-12-14)
+
+Same suites, harness and 1280×800 hidden sessions as above; both browsers
+now really hidden and on native Wayland. VELOCITY = release build with
+**PGO** (`chrome_pgo_phase = 2`, official Linux profile + V8 builtins
+profiles) and the Wayland fix. Two rounds, second in reverse order;
+load average ~2 (idle desktop).
+
+| Suite (higher is better) | VELOCITY | Stock Chromium | VELOCITY vs stock |
+|---|---|---|---|
+| Speedometer 3.1 | 17.0, 17.4 → **17.2** | 20.7, 20.8 → **20.8** | **−17%** (was −32%) |
+| JetStream 3.0 | 181.2, 183.1 → **182.1** | 181.1, 185.2 → **183.2** | **−0.6% (tie)** |
+
+VELOCITY's Speedometer went from 12.9 to 17.2 (+33%), but two things
+changed at once (PGO, and XWayland on a visible screen → native Wayland),
+and the morning run also had more background load, so this does **not**
+say how much of it PGO alone is worth. The remaining 17% gap is not
+explained yet; the build flags of Google's official binary beyond PGO are
+the next thing to compare.
 
 ## Known levers (not yet measured)
 - **Spare renderer**: Chromium pre-starts one renderer so the

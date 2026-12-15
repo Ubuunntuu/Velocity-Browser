@@ -1,6 +1,7 @@
 #ifndef VELOCITY_BROWSER_VELOCITY_WINDOW_H_
 #define VELOCITY_BROWSER_VELOCITY_WINDOW_H_
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -203,6 +204,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> RemoveTab(size_t index);
   // Split screen (Ctrl+\): active tab side by side with its neighbour.
   void ToggleSplit();
+  // Shows "This page crashed" + Reload over each visible page whose process
+  // died, and removes it once the page runs again.
+  void UpdateCrashedOverlays();
   void UpdatePageViews();  // which tab(s) the page area shows
   views::WebView* ActiveWebView();
   uintptr_t IdOf(size_t index) const;
@@ -281,6 +285,10 @@ class VelocityWindow : public content::WebContentsDelegate,
   BubbleToggle profiles_toggle_;
   // Downloads for which the "Keep or discard?" bubble was already shown.
   std::set<std::string> prompted_dangerous_;
+  // Which page (WebContents id) each view's crashed overlay was made for:
+  // [0] web_view_, [1] split_view_. 0 = none. Ids, not pointers: a closed
+  // tab must not leave a dangling pointer here.
+  std::array<uintptr_t, 2> crash_overlay_for_ = {0, 0};
   raw_ptr<views::WebView> web_view_ = nullptr;    // left / only page
   raw_ptr<views::WebView> split_view_ = nullptr;  // right page in a split
   raw_ptr<views::View> divider_ = nullptr;
