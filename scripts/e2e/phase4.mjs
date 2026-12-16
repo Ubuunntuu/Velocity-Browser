@@ -6,6 +6,7 @@
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {attachPage, connect, sleep, until} from './cdp.mjs';
@@ -32,7 +33,9 @@ const PAGES = {
       window.result = new Promise((r) => {
         const s = document.createElement('script');
         s.src = 'https://www.google-analytics.com/analytics.js';
-        s.onload = () => r('loaded');
+        // The real script defines gaplugins; VELOCITY's ad stand-in (uBO
+        // $redirect rule for analytics.js) doesn't.
+        s.onload = () => r(window.gaplugins ? 'loaded' : 'stand-in');
         s.onerror = () => r('blocked');
         document.head.append(s);
       });
@@ -94,11 +97,18 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const PORT = server.address().port;
 const LOCAL = `http://localhost:${PORT}`;
+// A "site" whose https never answers: connections are accepted and left
+// hanging (what a firewall that drops port 443 looks like to the browser).
+const hanging = [];
+const hangServer = net.createServer((sock) => { hanging.push(sock); });
+await new Promise((r) => hangServer.listen(0, '127.0.0.1', r));
+const HANG_RULE = `MAP hang.example:443 127.0.0.1:${hangServer.address().port}`;
 
 // --- browser ---------------------------------------------------------------
 const browser = spawn(BIN, [
   `--user-data-dir=${PROFILE}`, '--velocity-test-automation-port=0',
-  '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+  '--no-first-run', `--host-resolver-rules=${HANG_RULE}`, 'about:blank'],
+  {stdio: ['ignore', 'ignore', 'pipe']});
 let log = '';
 browser.stderr.on('data', (d) => { log += d; if (process.env.VELOCITY_E2E_LOG) fs.appendFileSync(process.env.VELOCITY_E2E_LOG, d); });
 
@@ -174,6 +184,16 @@ try {
     expect(/^http:\/\/([a-z0-9-]+\.)?neverssl\.com/.test(u), `second visit went to ${u}`);
     return 'allowed for the session';
   });
+  await check('HTTPS-only gives up on an https attempt that hangs (3 s) and warns', async () => {
+    const t0 = Date.now();
+    await tab.go('http://hang.example/');
+    const u = await until(async () => { const u = await tab.url(); return u.includes('not-secure') && u; },
+                          15000, 'warning page');
+    const ms = Date.now() - t0;
+    expect(hanging.length > 0, 'the https attempt never connected');
+    expect(ms >= 2800 && ms < 8000, `warning after ${ms} ms`);
+    return `warning after ${(ms / 1000).toFixed(1)} s`;
+  });
   await check('HTTPS-only leaves localhost alone', async () => {
     await load(`${LOCAL}/read.html`);
     const u = await tab.url();
@@ -233,7 +253,9 @@ try {
   await check('Google Analytics blocked on a third-party page', async () => {
     await load(`${LOCAL}/tracker.html`);
     const r = await tab.eval('window.result');
-    expect(r === 'blocked', `script ${r}`);
+    // Blocked, or (with uBlock Origin's lists) replaced by a harmless
+    // stand-in; never the real script.
+    expect(r === 'blocked' || r === 'stand-in', `script ${r}`);
     return r;
   });
   await check('Synchronous loads (sync XHR, worker importScripts) work with tracker blocking on', async () => {
@@ -246,13 +268,14 @@ try {
   });
 
   await check('Tracker blocking off in Settings lets it load', async () => {
-    await settings(`document.getElementById('block_trackers').click()`);
+    // Ad blocking also covers analytics.js (stand-in), so turn both off.
+    await settings(`['block_trackers', 'block_ads'].forEach((id) => document.getElementById(id).click())`);
     await sleep(800);
     await load(`${LOCAL}/tracker.html`);
     const r = await tab.eval('window.result');
     expect(r === 'loaded', `script ${r}`);
-    await settings(`document.getElementById('block_trackers').click()`);
-    return 'loaded when off';
+    await settings(`['block_trackers', 'block_ads'].forEach((id) => document.getElementById(id).click())`);
+    return 'real script loads when both are off';
   });
 
   // Secure DNS ------------------------------------------------------------
@@ -328,6 +351,8 @@ try {
   browser.kill('SIGTERM');
   await sleep(1500);
   server.close();
+  for (const sock of hanging) sock.destroy();
+  hangServer.close();
 }
 
 const crashed = /FATAL|Check failed/.test(log);

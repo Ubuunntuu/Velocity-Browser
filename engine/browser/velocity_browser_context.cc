@@ -4,8 +4,12 @@
 
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/task/thread_pool.h"
+#include "components/download/public/common/download_item.h"
 #include "base/version_info/channel.h"
 #include "components/bookmarks/browser/bookmark_model.h"
+#include "components/history/content/browser/content_visit_delegate.h"
+#include "components/history/core/browser/history_client.h"
 #include "components/history/content/browser/history_database_helper.h"
 #include "components/prefs/json_pref_store.h"
 #include "components/pref_registry/pref_registry_syncable.h"
@@ -22,6 +26,8 @@
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/velocity_download_manager_delegate.h"
+#include "velocity/browser/download_history_store.h"
+#include "velocity/browser/velocity_client_hints.h"
 #include "velocity/browser/velocity_window.h"
 
 namespace velocity {
@@ -51,7 +57,13 @@ VelocityBrowserContext::VelocityBrowserContext(
   if (!off_the_record_) {
     // All database I/O runs on the history backend sequence, never the UI
     // thread.
-    history_ = std::make_unique<history::HistoryService>();
+    // ContentVisitDelegate keeps Chromium's partitioned visited-link table
+    // (links colored as visited only on the site you visited them from).
+    history_ = std::make_unique<history::HistoryService>(
+        /*history_client=*/nullptr,
+        std::make_unique<history::ContentVisitDelegate>(this),
+        /*device_info_tracker=*/nullptr,
+        /*local_device_info_provider=*/nullptr);
     history_->Init(history::HistoryDatabaseParamsForPath(
         path_, version_info::Channel::UNKNOWN));
     bookmarks_ = std::make_unique<bookmarks::BookmarkModel>(
@@ -95,6 +107,8 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   // handler, a pref observer while prefs_ is being destroyed) must not
   // build a new one on top of half-destroyed settings.
   destroying_ = true;
+  DiscardUndecidedDangerousDownloads();  // before the list stops updating
+  download_history_.reset();  // stops observing before the manager goes
   // The DownloadManager belongs to the BrowserContext base class and shuts
   // down in its destructor, after our members (including the delegate) are
   // already gone. Disconnect the delegate first so the manager never calls
@@ -147,6 +161,42 @@ VelocityBrowserContext::GetDownloadManagerDelegate() {
   }
   return download_delegate_.get();
 }
+void VelocityBrowserContext::DiscardUndecidedDangerousDownloads() {
+  if (!download_delegate_) return;  // no DownloadManager was ever made
+  content::DownloadManager::DownloadVector items;
+  GetDownloadManager()->GetAllDownloads(&items);
+  std::vector<base::FilePath> partial;
+  for (download::DownloadItem* item : items) {
+    if (item->GetState() != download::DownloadItem::IN_PROGRESS ||
+        !item->IsDangerous()) {
+      continue;
+    }
+    // Content cancels these at shutdown too, but deletes the partial file
+    // on a sequence that may not run before the process exits, leaving
+    // "x.sh.crdownload" behind. Delete it ourselves, on a task the thread
+    // pool finishes before exit. Only ever a .crdownload file.
+    const base::FilePath path = item->GetFullPath();
+    item->Cancel(/*user_cancel=*/false);
+    if (path.MatchesExtension(FILE_PATH_LITERAL(".crdownload")))
+      partial.push_back(path);
+  }
+  if (partial.empty()) return;
+  base::ThreadPool::PostTask(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(
+          [](std::vector<base::FilePath> paths) {
+            for (const base::FilePath& p : paths) base::DeleteFile(p);
+          },
+          std::move(partial)));
+}
+
+void VelocityBrowserContext::EnsureDownloadHistory() {
+  if (download_history_ || !history_ || destroying_) return;
+  download_history_ =
+      std::make_unique<DownloadHistoryStore>(GetDownloadManager(), history_.get());
+}
+
 content::BrowserPluginGuestManager* VelocityBrowserContext::GetGuestManager() {
   return nullptr;
 }
@@ -175,7 +225,11 @@ VelocityBrowserContext::GetPermissionControllerDelegate() {
   return p ? p->controller_delegate() : nullptr;  // null = deny everything
 }
 content::ClientHintsControllerDelegate*
-VelocityBrowserContext::GetClientHintsControllerDelegate() { return nullptr; }
+VelocityBrowserContext::GetClientHintsControllerDelegate() {
+  if (destroying_) return nullptr;
+  if (!client_hints_) client_hints_ = std::make_unique<VelocityClientHints>();
+  return client_hints_.get();
+}
 content::BackgroundFetchDelegate*
 VelocityBrowserContext::GetBackgroundFetchDelegate() { return nullptr; }
 content::BackgroundSyncController*

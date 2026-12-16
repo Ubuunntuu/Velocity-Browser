@@ -1,5 +1,11 @@
 #include "velocity/browser/notifications/desktop_notifications.h"
 
+#include <algorithm>
+#include <vector>
+
+#include "skia/ext/image_operations.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkImageInfo.h"
 #include <utility>
 #include <vector>
 
@@ -42,6 +48,53 @@ DesktopNotifications::DesktopNotifications()
                           base::DoNothing());
 }
 
+namespace {
+
+// The spec's "image-data" hint, (iiibiiay): width, height, rowstride,
+// has_alpha, bits per sample, channels, RGBA bytes. Scaled down to at most
+// kMaxIconPx so a site can't hand the desktop a huge image.
+constexpr int kMaxIconPx = 128;
+
+void AppendImageData(const SkBitmap& icon, dbus::MessageWriter* hints) {
+  if (icon.drawsNothing() || icon.width() <= 0 || icon.height() <= 0) return;
+  SkBitmap source = icon;
+  if (icon.width() > kMaxIconPx || icon.height() > kMaxIconPx) {
+    const float scale = static_cast<float>(kMaxIconPx) /
+                        std::max(icon.width(), icon.height());
+    source = skia::ImageOperations::Resize(
+        icon, skia::ImageOperations::RESIZE_GOOD,
+        std::max(1, static_cast<int>(icon.width() * scale)),
+        std::max(1, static_cast<int>(icon.height() * scale)));
+  }
+  const SkImageInfo info =
+      SkImageInfo::Make(source.width(), source.height(),
+                        kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
+  std::vector<uint8_t> rgba(info.computeMinByteSize());
+  if (rgba.empty() ||
+      !source.readPixels(info, rgba.data(), info.minRowBytes(), 0, 0)) {
+    return;
+  }
+  dbus::MessageWriter entry(nullptr);
+  hints->OpenDictEntry(&entry);
+  entry.AppendString("image-data");
+  dbus::MessageWriter variant(nullptr);
+  entry.OpenVariant("(iiibiiay)", &variant);
+  dbus::MessageWriter data(nullptr);
+  variant.OpenStruct(&data);
+  data.AppendInt32(info.width());
+  data.AppendInt32(info.height());
+  data.AppendInt32(static_cast<int32_t>(info.minRowBytes()));
+  data.AppendBool(true);
+  data.AppendInt32(8);
+  data.AppendInt32(4);
+  data.AppendArrayOfBytes(rgba);
+  variant.CloseContainer(&data);
+  entry.CloseContainer(&variant);
+  hints->CloseContainer(&entry);
+}
+
+}  // namespace
+
 DesktopNotifications::~DesktopNotifications() {
   g_instance = nullptr;
 }
@@ -54,6 +107,7 @@ DesktopNotifications* DesktopNotifications::Get() {
 void DesktopNotifications::Show(const std::string& key,
                                 const std::string& summary,
                                 const std::string& body,
+                                const SkBitmap& icon,
                                 bool require_interaction,
                                 Handlers handlers) {
   dbus::MethodCall call(kInterface, "Notify");
@@ -76,6 +130,7 @@ void DesktopNotifications::Show(const std::string& key,
     entry.AppendVariantOfString(value);
     hints.CloseContainer(&entry);
   }
+  AppendImageData(icon, &hints);
   w.CloseContainer(&hints);
   w.AppendInt32(require_interaction ? 0 : -1);  // 0 = stay until dismissed
   proxy_->CallMethod(

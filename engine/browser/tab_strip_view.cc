@@ -28,6 +28,8 @@
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/throbber.h"
+#include "ui/views/controls/image_view.h"
+#include "ui/base/models/image_model.h"
 #include "ui/views/layout/box_layout.h"
 #include "velocity/browser/ui_style.h"
 
@@ -77,6 +79,11 @@ class TabView : public views::View {
     throbber_ = AddChildView(std::make_unique<views::Throbber>(/*diameter=*/14));
     throbber_->SetVisible(false);
 
+    // The page's icon; the spinner takes its place while loading.
+    favicon_ = AddChildView(std::make_unique<views::ImageView>());
+    favicon_->SetImageSize(gfx::Size(16, 16));
+    favicon_->SetVisible(false);
+
     recording_ = AddChildView(std::make_unique<RecordingDot>());
     recording_->SetVisible(false);
 
@@ -102,6 +109,12 @@ class TabView : public views::View {
       throbber_->SetVisible(info.loading);
       info.loading ? throbber_->Start() : throbber_->Stop();
     }
+    if (!info.favicon.BackedBySameObjectAs(favicon_image_)) {
+      favicon_image_ = info.favicon;
+      favicon_->SetImage(ui::ImageModel::FromImageSkia(favicon_image_));
+    }
+    const bool show_icon = !info.loading && !favicon_image_.isNull();
+    if (favicon_->GetVisible() != show_icon) favicon_->SetVisible(show_icon);
     if (recording_->GetVisible() != info.capturing)
       recording_->SetVisible(info.capturing);
     if (title_->GetText() != title) {
@@ -240,6 +253,8 @@ class TabView : public views::View {
   size_t index_;
   const uintptr_t id_;  // the tab this view belongs to, for its whole life
   raw_ptr<views::Throbber> throbber_ = nullptr;
+  raw_ptr<views::ImageView> favicon_ = nullptr;
+  gfx::ImageSkia favicon_image_;
   raw_ptr<views::View> recording_ = nullptr;
   raw_ptr<views::Label> title_ = nullptr;
   raw_ptr<views::ImageButton> close_ = nullptr;

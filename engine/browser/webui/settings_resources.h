@@ -29,6 +29,11 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
     <h2>Search engine</h2>
     <p class="hint">Used when you type words in the address bar.</p>
     <div id="engines" class="choices" role="radiogroup" aria-label="Search engine"></div>
+    <label class="toggle"><input type="checkbox" id="search_suggestions">
+      <span>Search suggestions<small>While you type a search in the address
+        bar, what you've typed is sent to your search engine to get
+        suggestions (no cookies; never in private windows, never addresses).
+        Not available for Bing. Off under Strict and Maximum.</small></span></label>
   </section>
 
   <section data-page="general">
@@ -118,7 +123,8 @@ inline constexpr char kSettingsHtml[] = R"HTML(<!doctype html>
       <label><input type="radio" name="privacy_level" value="strict">
         <span>Strict<small>Also: DNS is always encrypted, sites can't ask for
           your location, notifications, motion sensors or MIDI, and the cache
-          is cleared when VELOCITY closes. May break: hotel and airport
+          is cleared when VELOCITY closes, and what you type in the address
+          bar isn't sent for search suggestions. May break: hotel and airport
           Wi-Fi sign-in pages; sites that need location or notifications
           (allow them per site in Site permissions).</small></span></label>
       <label><input type="radio" name="privacy_level" value="maximum">
@@ -553,7 +559,7 @@ async function init() {
                    'clear_cookies_on_exit', 'clear_cache_on_exit',
                    'clear_downloads_on_exit',
                    'reduce_fingerprinting', 'randomize_fingerprints',
-                   'learn_trackers']) {
+                   'learn_trackers', 'search_suggestions']) {
     const box = document.getElementById(key);
     box.checked = s[key];
     box.addEventListener('change', () =>

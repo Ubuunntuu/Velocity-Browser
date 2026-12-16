@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/containers/flat_map.h"
 #include "base/containers/span.h"
 #include "base/memory/raw_span.h"
 #include "components/url_pattern_index/proto/rules.pb.h"
@@ -36,11 +37,20 @@ struct AdIndex {
   // only through CosmeticFilter.
   std::vector<uint8_t> hide_exceptions;
   int hide_checksum = 0;
-  // Scriptlet rules (scriptlets.h), serialized.
+  // A third IndexedRuleset with the $redirect / $redirect-rule rules, and
+  // which stand-in (redirect_resources.h) each serves, as
+  // "RedirectKey\tresource\n" lines. A $redirect rule is also in the
+  // main index (it blocks); a $redirect-rule only replaces what's blocked.
+  std::vector<uint8_t> redirect_index;
+  int redirect_checksum = 0;
+  std::string redirect_table;
+  // Scriptlet rules (scriptlets.h; procedural cosmetic rules too),
+  // serialized.
   std::string scriptlets;
   size_t url_rules = 0;
   size_t style_rules = 0;  // element hiding (##) rules
   size_t scriptlet_rules = 0;
+  size_t redirect_rules = 0;
 };
 
 // uBlock Origin's "!#if cond" / "!#else" / "!#endif" blocks. VELOCITY
@@ -70,10 +80,13 @@ std::optional<AdIndex> BuildAdIndex(std::string_view list_text,
                                     size_t min_rules);
 
 // Everything in one buffer (what is shared with page processes):
-// [u64 size of main][u64 size of hide][main][hide][scriptlets].
+// [u64 sizes of main, hide, redirects, redirect table]
+// [main][hide][redirects][redirect table][scriptlets].
 struct AdIndexView {
   base::raw_span<const uint8_t> main;
   base::raw_span<const uint8_t> hide_exceptions;
+  base::raw_span<const uint8_t> redirects;
+  std::string_view redirect_table;
   std::string_view scriptlets;
 };
 std::vector<uint8_t> PackAdIndex(const AdIndex& index);
@@ -97,6 +110,35 @@ bool IsAdRequest(const subresource_filter::IndexedRulesetMatcher& matcher,
                  const GURL& url,
                  const url::Origin& document_origin,
                  url_pattern_index::proto::ElementType type);
+
+// $redirect support. The key of a rule in AdIndex::redirect_table.
+std::string RedirectKey(const url_pattern_index::proto::UrlRule& rule);
+
+// AdIndexView::redirect_table, parsed (views into the text).
+class RedirectTable {
+ public:
+  explicit RedirectTable(std::string_view text);
+  ~RedirectTable();
+  RedirectTable(const RedirectTable&) = delete;
+  RedirectTable& operator=(const RedirectTable&) = delete;
+  // Canonical resource name for a matched rule's (stored) URL pattern.
+  std::optional<std::string_view> Find(std::string_view pattern) const;
+  size_t size() const { return map_.size(); }
+
+ private:
+  base::flat_map<std::string_view, std::string_view> map_;
+};
+
+// The stand-in to serve instead of a request for `url` of `type`: only if
+// the request is blocked (`main`) and a redirect rule that isn't excepted
+// names a resource for it. Nullopt = block (or load) as usual.
+std::optional<std::string_view> FindAdRedirect(
+    const subresource_filter::IndexedRulesetMatcher& main,
+    const subresource_filter::IndexedRulesetMatcher& redirects,
+    const RedirectTable& table,
+    const GURL& url,
+    const url::Origin& document_origin,
+    url_pattern_index::proto::ElementType type);
 
 }  // namespace velocity
 

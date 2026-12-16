@@ -1,5 +1,7 @@
 #include "velocity/browser/velocity_browser_main_parts.h"
 
+#include "base/functional/callback_helpers.h"
+
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/path_service.h"
@@ -30,6 +32,7 @@
 #include "velocity/browser/webui/profiles_ui.h"
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/privacy_cleanup.h"
+#include "velocity/browser/certificate_transparency.h"
 #include "velocity/browser/threat_protection.h"
 #include "velocity/browser/tracker_blocker.h"
 #include "velocity/browser/webui/dangerous_ui.h"
@@ -107,26 +110,39 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<NewTabUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
-  // Encryption key for profile data: the desktop keyring via the freedesktop
-  // Secret Service (KWallet / GNOME Keyring). The POSIX provider is only a
-  // fallback when no keyring is running and is obfuscation, not secrecy.
-  std::vector<std::pair<size_t, std::unique_ptr<os_crypt_async::KeyProvider>>>
-      providers;
-  providers.emplace_back(
-      10u, std::make_unique<os_crypt_async::FreedesktopSecretKeyProvider>(
-               /*password_store=*/"", /*product_name=*/"VELOCITY",
-               /*bus=*/nullptr));
-  providers.emplace_back(
-      5u, std::make_unique<os_crypt_async::PosixKeyProvider>());
-  os_crypt_ =
-      std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
-
   // --user-data-dir=<dir> (standard Chromium switch) picks another profile
   // location, e.g. a throwaway one for benchmarks and tests.
   base::FilePath profile_dir =
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           "user-data-dir");
   if (profile_dir.empty()) profile_dir = home.Append(".config/velocity");
+  // Encryption key for profile data: the desktop keyring via the freedesktop
+  // Secret Service (KWallet / GNOME Keyring). The POSIX provider is only a
+  // fallback when no keyring is running and is obfuscation, not secrecy.
+  std::vector<std::pair<size_t, std::unique_ptr<os_crypt_async::KeyProvider>>>
+      providers;
+  bool use_keyring = true;
+#if defined(VELOCITY_TEST_AUTOMATION)
+  // Hidden test sessions: never touch the user's wallet (its unlock prompt
+  // would pop up on the real desktop). Developer builds only.
+  use_keyring = !IsTestAutomationRun(profile_dir, home.Append(".config/velocity"));
+#endif
+  if (use_keyring) {
+    providers.emplace_back(
+        10u, std::make_unique<os_crypt_async::FreedesktopSecretKeyProvider>(
+                 /*password_store=*/"", /*product_name=*/"VELOCITY",
+                 /*bus=*/nullptr));
+  }
+  providers.emplace_back(
+      5u, std::make_unique<os_crypt_async::PosixKeyProvider>());
+  os_crypt_ =
+      std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
+  // Fetch the key now (it's lazy otherwise): the keyring round trip over
+  // D-Bus then overlaps the GPU process starting up, instead of holding up
+  // the first page, whose request waits for the cookie store, which waits
+  // for this key.
+  os_crypt_->GetInstance(base::DoNothing());
+
 #if defined(VELOCITY_TEST_AUTOMATION)
   MaybeStartTestAutomation(profile_dir, home.Append(".config/velocity"));
 #endif
@@ -149,6 +165,7 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       });
   trackers_ = std::make_unique<TrackerBlocker>(profile_dir, list_factory);
   threats_ = std::make_unique<ThreatProtection>(profile_dir, list_factory);
+  ct_log_list_ = std::make_unique<CtLogListUpdater>(profile_dir, list_factory);
 
   // A URL on the command line opens as an extra tab; without one, VELOCITY
   // just restores the previous session (or opens a new tab).
@@ -203,6 +220,7 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
 #if defined(VELOCITY_TEST_AUTOMATION)
   StopTestAutomation();
 #endif
+  ct_log_list_.reset();
   threats_.reset();
   trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one

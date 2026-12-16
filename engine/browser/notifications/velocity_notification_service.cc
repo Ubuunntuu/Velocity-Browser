@@ -29,6 +29,7 @@ void VelocityNotificationService::Show(
     const std::string& id,
     const GURL& origin,
     const blink::PlatformNotificationData& data,
+    const SkBitmap& icon,
     bool persistent) {
   DesktopNotifications* desktop = DesktopNotifications::Get();
   if (!desktop) return;
@@ -37,7 +38,7 @@ void VelocityNotificationService::Show(
   shown_[id] = origin;
   auto weak = weak_factory_.GetWeakPtr();
   desktop->Show(
-      id, text.summary, text.body, data.require_interaction,
+      id, text.summary, text.body, icon, data.require_interaction,
       {base::BindOnce(&VelocityNotificationService::OnClicked, weak, id,
                       origin, persistent),
        base::BindOnce(&VelocityNotificationService::OnClosed, weak, id, origin,
@@ -49,8 +50,9 @@ void VelocityNotificationService::DisplayNotification(
     const GURL& origin,
     const GURL&,
     const blink::PlatformNotificationData& data,
-    const blink::NotificationResources&) {
-  Show(notification_id, origin, data, /*persistent=*/false);
+    const blink::NotificationResources& resources) {
+  Show(notification_id, origin, data, resources.notification_icon,
+       /*persistent=*/false);
   content::NotificationEventDispatcher::GetInstance()
       ->DispatchNonPersistentShowEvent(notification_id);
 }
@@ -60,8 +62,9 @@ void VelocityNotificationService::DisplayPersistentNotification(
     const GURL&,
     const GURL& origin,
     const blink::PlatformNotificationData& data,
-    const blink::NotificationResources&) {
-  Show(notification_id, origin, data, /*persistent=*/true);
+    const blink::NotificationResources& resources) {
+  Show(notification_id, origin, data, resources.notification_icon,
+       /*persistent=*/true);
 }
 
 void VelocityNotificationService::OnClicked(std::string id,

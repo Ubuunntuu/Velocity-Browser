@@ -16,6 +16,8 @@ class Response;
 class Signal;
 }  // namespace dbus
 
+class SkBitmap;
+
 // The desktop's notification service (org.freedesktop.Notifications: KDE,
 // GNOME, ...) over the shared session D-Bus connection. Every call is
 // asynchronous; nothing waits on the UI thread. One per browser.
@@ -34,9 +36,12 @@ class DesktopNotifications {
   static DesktopNotifications* Get();  // null before startup / after shutdown
 
   // Shows (or replaces) the notification known as `key`.
+  // `icon` (may be empty) is the site's notification icon, already
+  // fetched and decoded by the page's sandboxed renderer.
   void Show(const std::string& key,
             const std::string& summary,
             const std::string& body,
+            const SkBitmap& icon,
             bool require_interaction,
             Handlers handlers);
   void Close(const std::string& key);

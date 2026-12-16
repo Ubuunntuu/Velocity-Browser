@@ -132,12 +132,25 @@ A compromised list can at worst:
   protection off per site or globally;
 - not block what it should.
 
-It can **not** run code: `trusted-*` scriptlets (arbitrary JS in lists) are
+It can **not** run code or load anything new: `$redirect` rules only
+choose among VELOCITY's built-in stand-ins (fixed at build time; unknown
+names are dropped), procedural filters are data for VELOCITY's own matcher
+(regexes are matched, never evaluated as code; `:style()` values that load
+resources are refused), `trusted-*` scriptlets (arbitrary JS in lists) are
 never run, only VELOCITY's own data-only scriptlets; CSS is sanitized (above);
 threat rules must be anchored (`||host` / `|https://`) so a stray word can't
 flag every site. Size limits (5 MB), minimum rule counts (a broken download
 is rejected and the previous copy kept) and format checks apply to every
 list.
+
+### Certificate Transparency log list
+Downloaded daily from www.gstatic.com without cookies. Only used if its
+RSA-SHA256 signature checks out against Google's key pinned in VELOCITY
+and it's newer than the list in use, so a network attacker or compromised
+mirror can't add, remove or roll back logs; the worst they can do is
+block the download (then the previous list stays, and enforcement pauses
+after 10 weeks, as in Chrome). Google learns the IP address once a day,
+as with Chrome's own component updates.
 
 ## Known gaps (tracked in ROADMAP.md)
 
@@ -147,6 +160,6 @@ list.
 - No extension system yet, so no extension permission auditing.
 - Certificate errors are always refused; they're logged (host and error
   name only) in the security center along with the other events.
-- Certificate Transparency is enforced with the log list built into each
-  Chromium version; between Chromium updates the list isn't refreshed, and
-  enforcement pauses (as in Chrome) once it's over 10 weeks old.
+- Certificate Transparency: the log list is refreshed daily from Google;
+  if that stops working, enforcement pauses (as in Chrome) once the list
+  in use is over 10 weeks old.

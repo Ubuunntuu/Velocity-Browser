@@ -67,6 +67,13 @@ void MaybeStartTestAutomation(const base::FilePath& user_data_dir,
   LOG(WARNING) << "VELOCITY: test automation listening on 127.0.0.1";
 }
 
+bool IsTestAutomationRun(const base::FilePath& user_data_dir,
+                         const base::FilePath& real_profile_dir) {
+  return base::CommandLine::ForCurrentProcess()->HasSwitch(kSwitch) &&
+         base::MakeAbsoluteFilePath(user_data_dir) !=
+             base::MakeAbsoluteFilePath(real_profile_dir);
+}
+
 void StopTestAutomation() {
   if (g_started) content::DevToolsAgentHost::StopRemoteDebuggingServer();
   g_started = false;

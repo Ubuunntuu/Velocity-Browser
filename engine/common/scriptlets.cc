@@ -92,6 +92,32 @@ std::optional<std::vector<std::string>> SplitArgs(std::string_view body) {
   return out;
 }
 
+// Splits "a.com,~b.com" into the rule's include / exclude lists.
+bool ParseDomains(std::string_view text, ScriptletRule& rule) {
+  for (std::string_view d : base::SplitStringPiece(
+           text, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    if (d.find_first_of("/\t ") != std::string_view::npos) return false;
+    if (d.starts_with('~')) {
+      if (d.size() > 1) rule.exclude.emplace_back(d.substr(1));
+    } else {
+      rule.include.emplace_back(d);
+    }
+  }
+  return true;
+}
+
+constexpr std::string_view kProceduralOps[] = {
+    ":has-text(",   ":-abp-contains(", ":-abp-has(",       ":upward(",
+    ":nth-ancestor(", ":remove(",      ":style(",          ":matches-css(",
+    ":matches-css-before(", ":matches-css-after(", ":xpath(",
+    ":min-text-length(", ":watch-attr(", ":matches-path(", ":matches-attr(",
+    ":remove-attr(", ":remove-class(", ":matches-media(",  ":if(",
+    ":if-not(",
+    // Recognized but not supported (such rules are dropped):
+    ":others(", ":matches-prop(", ":-abp-properties(", ":shadow("};
+constexpr std::string_view kUnsupportedOps[] = {
+    ":others(", ":matches-prop(", ":-abp-properties(", ":shadow("};
+
 // "www.example.co.uk" -> "example" (for "example.*" entities).
 std::string EntityOf(std::string_view host) {
   const std::string domain =
@@ -141,16 +167,7 @@ std::optional<ScriptletRule> ParseScriptletRule(std::string_view line) {
   if (!line.ends_with(')') || body_start > line.size() - 1) return std::nullopt;
   std::string_view body = line.substr(body_start, line.size() - 1 - body_start);
 
-  for (std::string_view d :
-       base::SplitStringPiece(line.substr(0, sep), ",", base::TRIM_WHITESPACE,
-                              base::SPLIT_WANT_NONEMPTY)) {
-    if (d.find_first_of("/\t ") != std::string_view::npos) return std::nullopt;
-    if (d.starts_with('~')) {
-      if (d.size() > 1) rule.exclude.emplace_back(d.substr(1));
-    } else {
-      rule.include.emplace_back(d);
-    }
-  }
+  if (!ParseDomains(line.substr(0, sep), rule)) return std::nullopt;
   // Scriptlets for every site are only accepted as exceptions.
   if (rule.include.empty() && !rule.exception) return std::nullopt;
 
@@ -165,6 +182,64 @@ std::optional<ScriptletRule> ParseScriptletRule(std::string_view line) {
   rule.name = std::move(*name);
   rule.args.assign(std::make_move_iterator(parts->begin() + 1),
                    std::make_move_iterator(parts->end()));
+  return rule;
+}
+
+bool IsProceduralSelector(std::string_view selector) {
+  for (std::string_view op : kProceduralOps) {
+    if (selector.find(op) != std::string_view::npos) return true;
+  }
+  return false;
+}
+
+std::optional<ScriptletRule> ParseProceduralRule(std::string_view line) {
+  const size_t hash = line.find('#');
+  if (hash == std::string_view::npos) return std::nullopt;
+  ScriptletRule rule;
+  bool extended = false;  // "#?#": always procedural syntax
+  size_t sep = hash, body_start;
+  std::string_view rest = line.substr(hash);
+  if (rest.starts_with("##")) {
+    body_start = sep + 2;
+  } else if (rest.starts_with("#?#")) {
+    body_start = sep + 3;
+    extended = true;
+  } else if (rest.starts_with("#@#")) {
+    body_start = sep + 3;
+    rule.exception = true;
+  } else if (rest.starts_with("#@?#")) {
+    body_start = sep + 4;
+    rule.exception = true;
+    extended = true;
+  } else {
+    return std::nullopt;
+  }
+  std::string_view selector =
+      base::TrimWhitespaceASCII(line.substr(body_start), base::TRIM_ALL);
+  if (selector.empty() || selector.starts_with("+js(") ||
+      selector.starts_with('^') ||
+      (!extended && !IsProceduralSelector(selector)) ||
+      selector.size() > kMaxArgSize ||
+      selector.find_first_of("\t\n\r") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  for (std::string_view op : kUnsupportedOps) {
+    if (selector.find(op) != std::string_view::npos) return std::nullopt;
+  }
+  // :style() may only set plain values: nothing that loads a resource or
+  // escapes the declaration block.
+  if (size_t style = selector.find(":style("); style != std::string_view::npos) {
+    const std::string lower =
+        base::ToLowerASCII(selector.substr(style + 7));
+    for (std::string_view bad : {"url(", "image(", "image-set(", "expression(",
+                                 "@", "\\", "{", "}", "/*", "<"}) {
+      if (lower.find(bad) != std::string::npos) return std::nullopt;
+    }
+  }
+  if (!ParseDomains(line.substr(0, sep), rule)) return std::nullopt;
+  if (rule.include.empty() && !rule.exception) return std::nullopt;
+  rule.name = kProceduralScriptlet;
+  rule.args.emplace_back(selector);
   return rule;
 }
 
@@ -205,7 +280,10 @@ std::vector<ScriptletRule> DeserializeScriptlets(std::string_view text) {
       r.exclude.emplace_back(d);
     }
     r.name = std::string(f[3]);
-    if (!r.name.empty() && !CanonicalScriptletName(r.name)) continue;
+    if (!r.name.empty() && r.name != kProceduralScriptlet &&
+        !CanonicalScriptletName(r.name)) {
+      continue;
+    }
     for (size_t i = 4; i < f.size(); ++i) r.args.emplace_back(f[i]);
     rules.push_back(std::move(r));
   }

@@ -15,6 +15,8 @@ const BIN = process.env.VELOCITY_BIN ??
 const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-e2e-'));
 const LISTS = path.join(PROFILE, 'Threat Lists');
 const results = [];
+// Downloads go to $HOME/Downloads: a throwaway home keeps them out of yours.
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-e2e-home-'));
 
 const pad = (n, f) => Array.from({length: n}, (_, i) => f(i)).join('\n');
 fs.mkdirSync(LISTS, {recursive: true});
@@ -36,6 +38,29 @@ const server = http.createServer((req, res) => {
   if (p === '/redirect') {
     res.writeHead(302, {location: url('phish', '/landing')});
     res.end();
+    return;
+  }
+  if (p === '/multi') {  // starts three downloads with no click
+    res.writeHead(200, {'content-type': 'text/html'});
+    res.end(`<!doctype html><title>multi</title><body><script>
+      for (const n of [1, 2, 3]) {
+        const a = document.createElement('a');
+        a.href = '/file.txt?' + n; a.download = 'auto' + n + '.txt';
+        document.body.append(a);
+        setTimeout(() => a.click(), n * 300);
+      }</script>`);
+    return;
+  }
+  if (p === '/newtab') {  // a link that opens a new tab only to download
+    res.writeHead(200, {'content-type': 'text/html'});
+    res.end(`<!doctype html><title>newtab</title>
+      <a id="nt" href="/attach.txt" target="_blank">get it</a>`);
+    return;
+  }
+  if (p === '/attach.txt') {
+    res.writeHead(200, {'content-type': 'text/plain',
+                        'content-disposition': 'attachment; filename="fromtab.txt"'});
+    res.end('payload');
     return;
   }
   if (p === '/file.txt') {
@@ -65,7 +90,8 @@ port = server.address().port;
 
 const browser = spawn(BIN, [
   `--user-data-dir=${PROFILE}`, '--velocity-test-automation-port=0',
-  '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+  '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe'],
+                                    env: {...process.env, HOME}});
 let log = '';
 browser.stderr.on('data', (d) => { log += d; });
 
@@ -249,6 +275,35 @@ try {
     await until(() => !fs.readFileSync(file, 'utf8').includes('phish.localhost'), 8000, 'file cleared');
     return `saved (${mode}), cleared with history`;
   });
+
+  const listed = async (prefix) => {
+    await tab.go('chrome://downloads/');
+    await ready();
+    return (await tab.eval(`send('list')`)).filter((d) => d.name.startsWith(prefix));
+  };
+
+  await check('A page can start one download on its own; more wait for your OK', async () => {
+    await tab.go(url('good', '/multi'));
+    await ready();
+    await sleep(3000);  // all three clicks fired
+    const l = await listed('auto');
+    expect(l.length === 1, `${l.length} automatic downloads went through`);
+    return `1 of 3 started, the other 2 wait for "download multiple files?"`;
+  });
+
+  await check('A link that opens a tab just to download doesn\'t leave a blank tab', async () => {
+    await tab.go(url('good', '/newtab'));
+    await ready();
+    const pages = async () => (await cdp.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page').length;
+    const before = await pages();
+    await cdp.send('Runtime.evaluate', {expression: `document.getElementById('nt').click()`, userGesture: true},
+                   tab.sessionId);
+    await until(async () => (await listed('fromtab')).some((d) => d.state === 'complete'), 10000, 'download');
+    await sleep(1000);
+    const after = await pages();
+    expect(after === before, `${after - before} extra tab(s) left open`);
+    return `downloaded; tabs ${before} → ${after}`;
+  });
 } catch (e) {
   results.push({name: 'harness', ok: false, detail: e.message});
 } finally {
@@ -256,6 +311,16 @@ try {
   browser.kill('SIGTERM');
   await sleep(1500);
   server.close();
+}
+
+// The malware-site download above was never kept or discarded: quitting
+// must delete its partial file.
+{
+  const dir = path.join(HOME, 'Downloads');
+  const left = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.crdownload')) : [];
+  results.push({name: 'Quitting discards undecided dangerous downloads (no .crdownload left)',
+                ok: left.length === 0, detail: left.length ? left.join(', ') : 'none left'});
+  fs.rmSync(HOME, {recursive: true, force: true});
 }
 
 const crashed = /FATAL|Check failed|NOTREACHED/.test(log);

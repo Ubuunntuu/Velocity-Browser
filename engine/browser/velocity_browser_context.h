@@ -20,6 +20,8 @@ class VelocityNotificationService;
 
 class SessionStore;
 class VelocityDownloadManagerDelegate;
+class DownloadHistoryStore;
+class VelocityClientHints;
 
 // One profile. off_the_record=true gives a private profile whose storage is
 // in-memory only and isolated from the regular profile.
@@ -75,6 +77,9 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Browsing history (SQLite "History" file in the profile dir). Null for
   // off-the-record profiles: private browsing never writes history.
   history::HistoryService* history_service() { return history_.get(); }
+  // Loads the saved download list and keeps it up to date (first call;
+  // later calls do nothing). Regular profiles only.
+  void EnsureDownloadHistory();
   // Site permissions; created on first use, once preferences have loaded
   // (null before that).
   SitePermissions* site_permissions();
@@ -95,6 +100,10 @@ class VelocityBrowserContext : public content::BrowserContext {
   }
 
  private:
+  // Cancels downloads still waiting for Keep/Discard and deletes their
+  // partial files (quitting counts as Discard).
+  void DiscardUndecidedDangerousDownloads();
+
   base::FilePath path_;
   bool off_the_record_;
   raw_ptr<VelocityBrowserContext> parent_ = nullptr;  // private profiles only
@@ -102,6 +111,8 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<history::HistoryService> history_;
   std::unique_ptr<bookmarks::BookmarkModel> bookmarks_;
   std::unique_ptr<VelocityDownloadManagerDelegate> download_delegate_;
+  std::unique_ptr<DownloadHistoryStore> download_history_;
+  std::unique_ptr<VelocityClientHints> client_hints_;
   std::unique_ptr<SessionStore> session_store_;
   std::unique_ptr<SitePermissions> site_permissions_;
   std::unique_ptr<VelocityNotificationService> notification_service_;

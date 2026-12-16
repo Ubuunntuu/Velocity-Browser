@@ -20,7 +20,9 @@
 #include "components/subresource_filter/core/common/indexed_ruleset.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "base/logging.h"
 #include "velocity/common/ad_index.h"
+#include "velocity/common/redirect_resources.h"
 #include "velocity/common/tracker_index.h"
 #include "velocity/renderer/fingerprint_agent.h"
 
@@ -135,6 +137,13 @@ class Receiver : public mojom::TrackerFilter {
         ads->matcher =
             std::make_unique<subresource_filter::IndexedRulesetMatcher>(
                 view->main);
+        if (!view->redirect_table.empty()) {
+          ads->redirect_matcher =
+              std::make_unique<subresource_filter::IndexedRulesetMatcher>(
+                  view->redirects);
+          ads->redirects =
+              std::make_unique<RedirectTable>(view->redirect_table);
+        }
       }
     }
     State::Get().Update(nullptr, std::nullopt, std::nullopt, std::move(ads));
@@ -271,6 +280,35 @@ bool ShouldBlockAdRequest(const GURL& url,
   if (AllowedOn(*s, TopPage(site_for_cookies, initiator.GetURL()))) return false;
   return IsAdRequest(*s->ads->matcher, url, initiator,
                      AdElementTypeFor(destination));
+}
+
+void MaybeRedirectAdRequest(const GURL& url,
+                            const net::SiteForCookies& site_for_cookies,
+                            const url::Origin* initiator,
+                            GURL* new_url) {
+  if (!initiator || !url.SchemeIsHTTPOrHTTPS()) return;
+  scoped_refptr<const Snapshot> s = State::Get().current();
+  if (!s || !s->block_ads || !s->ads || !s->ads->redirect_matcher) return;
+  if (AllowedOn(*s, TopPage(site_for_cookies, initiator->GetURL()))) return;
+  // This hook doesn't say what kind of resource is requested, so try the
+  // kinds stand-ins exist for. Lookups are in the small redirect index;
+  // the main index is only consulted on a hit.
+  namespace p = url_pattern_index::proto;
+  static constexpr p::ElementType kTypes[] = {
+      p::ELEMENT_TYPE_SCRIPT, p::ELEMENT_TYPE_XMLHTTPREQUEST,
+      p::ELEMENT_TYPE_IMAGE,  p::ELEMENT_TYPE_STYLESHEET,
+      p::ELEMENT_TYPE_MEDIA,  p::ELEMENT_TYPE_OTHER};
+  for (p::ElementType type : kTypes) {
+    std::optional<std::string_view> resource =
+        FindAdRedirect(*s->ads->matcher, *s->ads->redirect_matcher,
+                       *s->ads->redirects, url, *initiator, type);
+    if (!resource) continue;
+    if (const std::string* data_url = RedirectResourceDataUrl(*resource)) {
+      DVLOG(1) << "VELOCITY ad stand-in " << *resource << " for " << url;
+      *new_url = GURL(*data_url);
+      return;
+    }
+  }
 }
 
 bool ShouldBlockTrackerRequest(const GURL& url,

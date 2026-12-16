@@ -1,4 +1,6 @@
 #include "velocity/browser/webui/downloads_ui.h"
+#include "components/history/core/browser/history_service.h"
+#include "velocity/browser/velocity_browser_context.h"
 
 #include <memory>
 #include <string>
@@ -60,7 +62,10 @@ class DownloadsHandler : public content::WebUIMessageHandler {
 
  private:
   content::DownloadManager* manager() {
-    return web_ui()->GetWebContents()->GetBrowserContext()->GetDownloadManager();
+    auto* context = static_cast<VelocityBrowserContext*>(
+        web_ui()->GetWebContents()->GetBrowserContext());
+    context->EnsureDownloadHistory();  // the saved list (no-op once loaded)
+    return context->GetDownloadManager();
   }
 
   // Lookup by GUID only among this profile's downloads.

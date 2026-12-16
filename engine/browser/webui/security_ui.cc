@@ -93,6 +93,7 @@ class SecurityHandler : public content::WebUIMessageHandler {
     }
     d.Set("ctEnforced", IsCtEnforced());
     d.Set("ctListDate", CtLogListDate().InMillisecondsFSinceUnixEpoch());
+    d.Set("ctListUpdated", IsCtLogListUpdated());
     d.Set("events", SecurityLog::For(context())->ToList());
     ResolveJavascriptCallback(args[0], base::Value(std::move(d)));
   }

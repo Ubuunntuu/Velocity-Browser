@@ -9,6 +9,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${VELOCITY_BIN:-$HOME/chromium/src/out/Velocity/velocity}"
 RUNS="${1:-7}"
+BUS_CONF="$REPO/scripts/lib/hidden-session-bus.conf"
 URL="${2:-file://$REPO/scripts/bench/page.html}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -29,7 +30,7 @@ for i in $(seq 0 "$RUNS"); do
   # Private D-Bus: the hidden KWin must never touch the desktop session bus
   # (it would register, then on exit deactivate, the real KWin shortcuts
   # such as Alt+Tab).
-  timeout 90 env -u DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+  timeout 90 env -u DISPLAY -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session --config-file="$BUS_CONF" -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$launcher" >/dev/null 2>&1 || true
   "$REPO/scripts/lib/reap_hidden_sessions.sh"
   line=$(tail -1 "$OUT/result$i" 2>/dev/null || echo "NA 0 0 0")

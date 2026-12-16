@@ -72,6 +72,8 @@ inline constexpr char kTrackerAllowedSites[] = "velocity.tracker_allowed_sites";
 // sightings (tracker -> hashed sites, cleared with history), learned
 // trackers, and trackers the user unblocked (never learned again).
 inline constexpr char kLearnTrackers[] = "velocity.learn_trackers";
+// Ask the search engine for suggestions while typing a search.
+inline constexpr char kSearchSuggestions[] = "velocity.search_suggestions";
 inline constexpr char kTrackerSightings[] = "velocity.tracker_sightings";
 inline constexpr char kLearnedTrackers[] = "velocity.learned_trackers";
 inline constexpr char kUnlearnedTrackers[] = "velocity.unlearned_trackers";
@@ -88,6 +90,9 @@ struct SearchEngine {
   const char* id;
   const char16_t* name;
   const char* url_prefix;  // query is appended, escaped (always https)
+  // Suggestions endpoint answering OpenSearch JSON; query appended. Null
+  // when the engine has no public one.
+  const char* suggest_prefix;
 };
 
 // Built-in engines; the first one is the default.
@@ -95,6 +100,8 @@ base::span<const SearchEngine> SearchEngines();
 // Unknown ids fall back to the default engine.
 const SearchEngine& SearchEngineById(std::string_view id);
 GURL SearchURL(const SearchEngine& engine, std::string_view query);
+// Empty when the engine offers no suggestions.
+GURL SuggestURL(const SearchEngine& engine, std::string_view query);
 
 // The only gate for writes coming from chrome://settings: returns the value
 // to store if `key` is a user setting and `value` is allowed for it,

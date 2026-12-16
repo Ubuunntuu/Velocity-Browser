@@ -51,7 +51,9 @@ window.result = (async () => {
           drawn: x.getImageData(110, 5, 1, 1).data[0] > 200};
 })();
 </script>`;
+let lastHeaders = {};
 const server = http.createServer((req, res) => {
+  lastHeaders = req.headers;
   res.writeHead(200, {'content-type': 'text/html'});
   res.end(PROBE);
 });
@@ -116,6 +118,23 @@ try {
     expect(a1.native, 'wrapped functions reveal themselves');
     expect(a1.drawn, 'canvas drawing changed');
     return `renderer "${a1.renderer}", cores ${a1.cores}`;
+  });
+  await check('Looks like Chromium to bot checks: window.chrome with native loadTimes()/csi()', async () => {
+    const c = await tab.eval(`({type: typeof window.chrome, keys: Object.keys(window.chrome || {}).sort().join(),
+      native: /\\[native code\\]/.test(String(window.chrome?.loadTimes)) && /\\[native code\\]/.test(String(window.chrome?.csi)),
+      lt: typeof window.chrome?.loadTimes()?.requestTime, csi: Number.isInteger(window.chrome?.csi()?.startE),
+      webdriver: navigator.webdriver})`);
+    expect(c.type === 'object' && c.keys === 'app,csi,loadTimes', `window.chrome ${c.type} [${c.keys}]`);
+    expect(c.native && c.lt === 'number' && c.csi, JSON.stringify(c));
+    expect(c.webdriver === false, 'navigator.webdriver is true');
+    // Request headers as Chromium sends them: UA client hints and its
+    // Accept-Language/Accept-Encoding forms.
+    const h = lastHeaders;
+    expect(/"Chromium";v="\d+"/.test(h['sec-ch-ua'] || '') && h['sec-ch-ua-mobile'] === '?0' &&
+           h['sec-ch-ua-platform'] === '"Linux"', `client hints: ${JSON.stringify({ua: h['sec-ch-ua'], m: h['sec-ch-ua-mobile'], p: h['sec-ch-ua-platform']})}`);
+    expect(h['accept-language'] === 'en-US,en;q=0.9', `accept-language ${h['accept-language']}`);
+    expect((h['accept-encoding'] || '').includes('zstd'), `accept-encoding ${h['accept-encoding']}`);
+    return 'window.chrome {app, loadTimes, csi}, native; webdriver false; Sec-CH-UA sent; headers as Chromium';
   });
   await check('Off in Settings: both sites see the real, identical values', async () => {
     await setting(false);

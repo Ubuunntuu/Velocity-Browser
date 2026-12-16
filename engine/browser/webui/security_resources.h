@@ -120,8 +120,9 @@ function checks(s) {
      s.fingerprinting ? 'Canvas, WebGL and audio readouts differ per site' : 'Off'],
     ['Certificate Transparency', s.ctEnforced,
      (s.ctEnforced ? 'Certificates must be publicly logged, so a mis-issued one can\'t be used in secret'
-                   : 'Paused: this version\'s log list is over 10 weeks old. Update VELOCITY') +
-     ' · log list from ' + new Date(s.ctListDate).toLocaleDateString()],
+                   : 'Paused: the log list is over 10 weeks old and couldn\'t be updated') +
+     ' · log list from ' + new Date(s.ctListDate).toLocaleDateString() +
+     (s.ctListUpdated ? ' (updated daily)' : ' (built in)')],
   ];
 }
 

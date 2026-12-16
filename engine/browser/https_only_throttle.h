@@ -1,6 +1,8 @@
 #ifndef VELOCITY_BROWSER_HTTPS_ONLY_THROTTLE_H_
 #define VELOCITY_BROWSER_HTTPS_ONLY_THROTTLE_H_
 
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "content/public/browser/navigation_throttle.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -20,7 +22,9 @@ namespace velocity {
 //    velocity://not-secure warning is shown and nothing is sent over http
 //    until the user chooses "Continue to site".
 // That choice covers the whole site and lasts for the profile's session
-// (forgotten on restart).
+// (forgotten on restart). Like Chrome, an upgraded attempt that hasn't
+// answered within kHttpsFallbackDelay counts as failed (sites that silently
+// drop https connections would otherwise hang until the network timeout).
 class HttpsOnlyThrottle : public content::NavigationThrottle {
  public:
   static void MaybeAdd(content::NavigationThrottleRegistry& registry);
@@ -36,7 +40,12 @@ class HttpsOnlyThrottle : public content::NavigationThrottle {
 
  private:
   ThrottleCheckResult Check();
+  void OnFallbackTimeout();
+
+  base::OneShotTimer fallback_timer_;  // stops with the navigation
 };
+
+inline constexpr base::TimeDelta kHttpsFallbackDelay = base::Seconds(3);
 
 // "Continue to site" on the warning page: allow plain http for `url`'s
 // site (HttpsOnlyAllowKey) in `ctx` until the browser restarts.

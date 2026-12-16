@@ -357,6 +357,7 @@ class SettingsHandler : public content::WebUIMessageHandler {
     }
     d.Set("dns_providers", std::move(dns_providers));
     d.Set("learn_trackers", p->GetBoolean(prefs::kLearnTrackers));
+    d.Set("search_suggestions", p->GetBoolean(prefs::kSearchSuggestions));
     d.Set("learned_trackers", p->GetList(prefs::kLearnedTrackers).Clone());
     d.Set("tracker_allowed_sites",
           p->GetList(prefs::kTrackerAllowedSites).Clone());

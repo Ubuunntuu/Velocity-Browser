@@ -19,8 +19,8 @@ const results = [];
 
 const PAGE = `<!doctype html><title>notify</title><script>
   window.events = [];
-  window.notify = (title, body) => {
-    const n = new Notification(title, {body});
+  window.notify = (title, body, icon) => {
+    const n = new Notification(title, icon ? {body, icon} : {body});
     n.onshow = () => events.push('show');
     n.onclick = () => events.push('click');
     n.onclose = () => events.push('close');
@@ -107,6 +107,14 @@ try {
     const closed = await until(() => desktop().find((e) => e.call === 'CloseNotification'),
                                5000, 'CloseNotification');
     return `closed id ${closed.id}`;
+  });
+  await check('The site\'s icon is shown (decoded in the page process, size-capped)', async () => {
+    await tab.eval(`notify('With icon', 'x', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAJUlEQVR4nGM4oaHxn5aYYdSCUQtGLRi1YNSCUQtGLRi1YGhYAADdJ7P94pSU6wAAAABJRU5ErkJggg==')`);
+    const n = await until(() => desktop().find((e) => e.call === 'Notify' && e.summary === 'With icon'), 8000, 'Notify call');
+    expect(n.image, 'no image-data hint');
+    const [w, h, ch, bytes] = n.image;
+    expect(w === 24 && h === 24 && ch === 4 && bytes === 24 * 24 * 4, `image ${JSON.stringify(n.image)}`);
+    return `${w}×${h} RGBA`;
   });
   await check('Blocked: nothing reaches the desktop', async () => {
     await settings(`send('setSitePermission', '${ORIGIN}', 'notifications', 'block')`);

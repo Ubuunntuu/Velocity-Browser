@@ -1,5 +1,10 @@
 #include "velocity/browser/velocity_content_browser_client.h"
 
+#include "net/http/http_util.h"
+#include "components/history/content/browser/visited_link_navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
+#include "content/public/browser/web_contents.h"
+#include "velocity/browser/velocity_browser_context.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_url_handler.h"
@@ -93,6 +98,11 @@ void VelocityContentBrowserClient::ConfigureNetworkContextParams(
       cert_verifier_creation_params);
   // Certificate Transparency, as in Chrome (certificate_transparency.h).
   network_context_params->enforce_chrome_ct_policy = true;
+  // Request headers as Chrome sends them (content's defaults differ:
+  // "en-us,en" and no zstd), so VELOCITY doesn't stand out to sites.
+  network_context_params->accept_language =
+      net::HttpUtil::GenerateAcceptLanguageHeader(GetAcceptLangs(context));
+  network_context_params->enable_zstd = true;
   // Regular profiles keep cookies (encrypted with the desktop keyring), the
   // HTTP cache and network state on disk, like Chrome; private ones keep
   // everything in memory. (Without file paths the network service keeps
@@ -161,6 +171,14 @@ void VelocityContentBrowserClient::CreateThrottlesForNavigation(
   DangerousSiteThrottle::MaybeAdd(registry);
   HttpsOnlyThrottle::MaybeAdd(registry);
   AdFrameThrottle::MaybeAdd(registry);
+  // Hands the page its origin's visited-link salt (regular profiles only:
+  // private windows keep no history, so nothing shows as visited).
+  auto* context = static_cast<VelocityBrowserContext*>(
+      registry.GetNavigationHandle().GetWebContents()->GetBrowserContext());
+  if (!context->IsOffTheRecord() && context->history_service()) {
+    registry.AddThrottle(std::make_unique<VisitedLinkNavigationThrottle>(
+        registry, context->history_service()));
+  }
 }
 
 #if defined(VELOCITY_TEST_AUTOMATION)

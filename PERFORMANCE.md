@@ -178,12 +178,84 @@ Six real lists (EasyList + 5 uBlock Origin lists, 3.3 MB of text):
 - Element hiding on a synthetic 8,004-element page (4,000 ids, 600 class names): first scan 12 ms total, split into ≤4 ms slices; rescans 3.5–4.9 ms (attribute values already seen are skipped)
 - Why not one big stylesheet: injecting EasyList's 13.6k generic selectors as CSS cost 43–106 ms per page plus ~19 ms per later DOM change on a 3,000-element page
 
+### Startup: where the time goes (2026-12-15)
+
+**How to trace startup** (works in both builds; the trace is written when
+VELOCITY exits, not when the duration ends):
+
+```bash
+velocity --trace-startup --trace-startup-duration=4 \
+  --trace-startup-format=json --trace-startup-owner=controller \
+  --trace-startup-file=/tmp/startup.json --user-data-dir=/tmp/p <url>
+```
+
+**Release build** (`out/Release`, Dec 14 build, hidden KWin Wayland
+session, `scripts/bench/page.html`), median of 8 runs: **564 ms** to first
+paint, 73 MB private dirty. One trace, milestones in ms after the browser's
+first trace event:
+
+| ms | What |
+|---|---|
+| 10–50 | Browser main thread: VELOCITY + content setup (`PreMainMessageLoopRun` 39 ms) |
+| 9 → 276 | GPU process: NVIDIA EGL init 148 ms, Vulkan (WebGPU) 90 ms, sandbox 15 ms |
+| 106 | Page committed in the renderer |
+| 410 | Browser's GPU channel established |
+| 436 | First browser frame handed to the compositor |
+| 621 | First visually non-empty paint of the page |
+
+VELOCITY's own startup work isn't on the critical path: the page is
+committed by 106 ms; the rest is the GPU process and the compositor
+(Chromium/Wayland internals, not changeable without patches). Turning
+WebGPU's Vulkan start-up off (`--use-webgpu-adapter=opengles`) made **no
+difference** (566 vs 561 ms, 8 runs each), so WebGPU stays as it is.
+
+**Developer build** (component build, 507 shared libraries): ~1.7–1.9 s.
+Loading the libraries alone delays the first child processes by ~320 ms,
+so startup work must be judged on release builds.
+
+**Fixed: the keyring held up the first page.** OSCryptAsync fetches the
+encryption key lazily, on first use, which is the cookie store loading for
+the first navigation: the whole Secret Service round trip (and, with a
+locked wallet, the user typing the wallet password) ran in series before
+the first page. VELOCITY now starts the key fetch the moment it creates
+OSCryptAsync, so it overlaps the GPU process starting. Not benchmarked on
+the real desktop (hidden sessions have no keyring now, see below); in a
+hidden session where the keyring answered slowly the developer build was
+~290 ms faster without it (1675 vs 1962 ms, 7 runs each).
+
+**Benchmark harness fix:** hidden sessions now use a private D-Bus with no
+activatable services (`scripts/lib/hidden-session-bus.conf`) and don't
+inherit `WAYLAND_DISPLAY`. Before, a test run could start the user's KDE
+Wallet service, whose password prompt appeared **on the real desktop**,
+and runs where nobody answered it never painted ("NA").
+
+## Background tabs: what freezing and suspending save (2026-12-15)
+
+`scripts/e2e/run.sh bench_tabs` (hidden KWin session, developer build):
+8 background tabs, each a different site (own renderer) with ~15k DOM
+nodes, ~20 MB of JS data, a canvas and a 100 ms timer. Whole process tree,
+private dirty memory; CPU = % of one core over 10 s.
+
+| State | Memory | CPU |
+|---|---|---|
+| 8 tabs running | 795–845 MB | 2–3% |
+| Frozen (Custom profile, after 1 min) | 760–784 MB | 0–7% |
+| Suspended ("Suspend background tabs") | 219 MB | 0% |
+
+- Suspending frees **72%** (795 → 219 MB); the tabs reload when clicked.
+- Freezing saved 35–60 MB across three runs. Its CPU effect isn't
+  measurable here: the pages' baseline is already only 2–3% of a core and
+  the frozen readings ranged 0–7% (noise from the measuring page itself).
+  A heavier page would be needed to show it.
+- The process count stayed at 17 five seconds after suspending; memory
+  dropped as expected, so the remaining processes are near-empty. Not yet
+  investigated.
+- The run also found a crash in "Suspend background tabs" (fixed).
+
 ## Known levers (not yet measured)
 - **Spare renderer**: Chromium pre-starts one renderer so the
   next navigation is faster. Trading that off is a measured decision for
   Phase 3.
-- **Startup tracing:** `--trace-startup` writes no file in this embedder yet,
-  so there is no per-phase breakdown of the 1.47 s.
 
 Planned next: Speedometer 3 / MotionMark / JetStream, compared against stock
 Chromium of the same version.

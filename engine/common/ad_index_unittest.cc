@@ -97,4 +97,92 @@ TEST(AdIndex, ElementTypes) {
             AdElementTypeFor(RequestDestination::kIframe));
 }
 
+TEST(AdIndex, Redirects) {
+  constexpr char kRedirectList[] = R"(! redirects
+||ads.example^
+||gpt.example/tag/gpt.js$script,redirect=googletagservices.com/gpt.js:5
+||pixel.example/p.gif$image,redirect-rule=1x1.gif
+||ads.example/ad.js$script,redirect-rule=noopjs
+@@||ads.example/ad.js$script,redirect-rule,domain=keep.com
+||unknown.example/x.js$script,redirect=does-not-exist.js
+||frames.example^$redirect=noop.html
+||untyped.example^$redirect=noop.txt
+||ads.example/v.xml$xhr,redirect=noopvast-2.0
+)";
+  std::optional<AdIndex> index = BuildAdIndex(kRedirectList, /*min_rules=*/1);
+  ASSERT_TRUE(index);
+  // gpt, pixel, ad.js, v.xml; unknown resources and frame/untyped rules
+  // are dropped (the exception is in the index but isn't counted).
+  EXPECT_EQ(4u, index->redirect_rules);
+  // Packed and unpacked like the shared copy page processes get.
+  const std::vector<uint8_t> packed = PackAdIndex(*index);
+  std::optional<AdIndexView> view = UnpackAdIndex(packed);
+  ASSERT_TRUE(view);
+  subresource_filter::IndexedRulesetMatcher main(view->main);
+  subresource_filter::IndexedRulesetMatcher redirects(view->redirects);
+  RedirectTable table(view->redirect_table);
+  const url::Origin page = O("https://news.com/");
+  auto find = [&](const char* url, p::ElementType type,
+                  const url::Origin& origin) {
+    return FindAdRedirect(main, redirects, table, GURL(url), origin, type);
+  };
+
+  // $redirect blocks by itself, and serves the stand-in.
+  EXPECT_TRUE(IsAdRequest(main, GURL("https://gpt.example/tag/gpt.js"), page,
+                          p::ELEMENT_TYPE_SCRIPT));
+  EXPECT_EQ("googletagservices_gpt.js",
+            find("https://gpt.example/tag/gpt.js", p::ELEMENT_TYPE_SCRIPT, page));
+  // Only for the type it names.
+  EXPECT_FALSE(find("https://gpt.example/tag/gpt.js", p::ELEMENT_TYPE_IMAGE, page));
+  // $redirect-rule doesn't block by itself...
+  EXPECT_FALSE(IsAdRequest(main, GURL("https://pixel.example/p.gif"), page,
+                           p::ELEMENT_TYPE_IMAGE));
+  EXPECT_FALSE(find("https://pixel.example/p.gif", p::ELEMENT_TYPE_IMAGE, page));
+  // ...but replaces what another rule blocks.
+  EXPECT_EQ("noop.js",
+            find("https://ads.example/ad.js", p::ELEMENT_TYPE_SCRIPT, page));
+  EXPECT_EQ("noop-vast2.xml",
+            find("https://ads.example/v.xml", p::ELEMENT_TYPE_XMLHTTPREQUEST, page));
+  // @@...$redirect-rule: still blocked, but no stand-in on that site.
+  const url::Origin keep = O("https://keep.com/");
+  EXPECT_TRUE(IsAdRequest(main, GURL("https://ads.example/ad.js"), keep,
+                          p::ELEMENT_TYPE_SCRIPT));
+  EXPECT_FALSE(find("https://ads.example/ad.js", p::ELEMENT_TYPE_SCRIPT, keep));
+  // Dropped rules: neither blocked nor redirected.
+  EXPECT_FALSE(IsAdRequest(main, GURL("https://unknown.example/x.js"), page,
+                           p::ELEMENT_TYPE_SCRIPT));
+  EXPECT_FALSE(find("https://frames.example/", p::ELEMENT_TYPE_SUBDOCUMENT, page));
+  EXPECT_FALSE(find("https://untyped.example/a", p::ELEMENT_TYPE_SCRIPT, page));
+
+  // Survives the on-disk cache.
+  const uint64_t hash = 42;
+  std::optional<AdIndex> cached =
+      ParseAdIndexCache(SerializeAdIndexCache(*index, hash), hash);
+  ASSERT_TRUE(cached);
+  EXPECT_EQ(index->redirect_rules, cached->redirect_rules);
+  EXPECT_EQ(index->redirect_table, cached->redirect_table);
+  EXPECT_EQ(index->redirect_index, cached->redirect_index);
+}
+
+TEST(AdIndex, ProceduralRulesBecomeScriptlets) {
+  constexpr char kProceduralList[] = R"(! procedural
+||ads.example^
+example.com##.card:has-text(Sponsored)
+example.com##.card:has-text(/promot(ed|ion)/i):upward(2)
+example.com#?#.plain-via-extended-syntax
+##.generic:has-text(ad)
+example.com##.x:style(background: url(https://evil.example/t.png))
+example.com##.y:matches-prop(foo)
+example.com##.plain-css
+)";
+  std::optional<AdIndex> index = BuildAdIndex(kProceduralList, /*min_rules=*/1);
+  ASSERT_TRUE(index);
+  // The three site-specific procedural rules; the generic one, the
+  // :style(url()) one, the unsupported operator and plain CSS aren't.
+  EXPECT_EQ(3u, index->scriptlet_rules);
+  EXPECT_NE(std::string::npos, index->scriptlets.find(".card:has-text(Sponsored)"));
+  EXPECT_EQ(std::string::npos, index->scriptlets.find("evil.example"));
+  EXPECT_EQ(std::string::npos, index->scriptlets.find(".plain-css"));
+}
+
 }  // namespace velocity

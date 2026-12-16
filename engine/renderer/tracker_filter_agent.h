@@ -37,6 +37,9 @@ struct AdList : base::RefCountedThreadSafe<AdList> {
   // For network requests; safe to share across threads (URL matching
   // doesn't touch the style-rule state). Element hiding builds its own.
   std::unique_ptr<subresource_filter::IndexedRulesetMatcher> matcher;
+  // $redirect rules (null if the lists have none) and their stand-ins.
+  std::unique_ptr<subresource_filter::IndexedRulesetMatcher> redirect_matcher;
+  std::unique_ptr<RedirectTable> redirects;
 
  private:
   friend class base::RefCountedThreadSafe<AdList>;
@@ -64,6 +67,15 @@ bool ShouldBlockAdRequest(const GURL& url,
                           const net::SiteForCookies& site_for_cookies,
                           const url::Origin& initiator,
                           network::mojom::RequestDestination destination);
+
+// For a request from a page (ContentRendererClient::WillSendRequest): if
+// it would be blocked as an ad and a $redirect rule names a stand-in for
+// it, sets `new_url` to that stand-in (a data: URL), so the page gets a
+// harmless no-op instead of a failed load. Main thread.
+void MaybeRedirectAdRequest(const GURL& url,
+                            const net::SiteForCookies& site_for_cookies,
+                            const url::Origin* initiator,
+                            GURL* new_url);
 
 std::unique_ptr<blink::URLLoaderThrottleProvider>
 CreateTrackerThrottleProvider();

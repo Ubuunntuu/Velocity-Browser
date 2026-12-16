@@ -145,6 +145,8 @@ struct TrackerBlocker::AdsBuilt {
   base::ReadOnlySharedMemoryRegion region;
   size_t url_rules = 0;
   size_t style_rules = 0;
+  size_t redirect_rules = 0;
+  size_t scriptlet_rules = 0;  // incl. procedural hiding rules
   int checksum = 0;
 };
 
@@ -183,6 +185,8 @@ std::unique_ptr<TrackerBlocker::AdsBuilt> BuildAds(base::FilePath dir) {
   built->region = std::move(shm->region);
   built->url_rules = index->url_rules;
   built->style_rules = index->style_rules;
+  built->redirect_rules = index->redirect_rules;
+  built->scriptlet_rules = index->scriptlet_rules;
   built->checksum = index->checksum;
   return built;
 }
@@ -356,7 +360,9 @@ void TrackerBlocker::OnAdsBuilt(std::unique_ptr<AdsBuilt> built) {
   ads_building_ = false;
   if (built) {
     LOG(WARNING) << "VELOCITY ad blocking: " << built->url_rules
-                 << " URL rules, " << built->style_rules << " hiding rules";
+                 << " URL rules, " << built->style_rules << " hiding rules, "
+                 << built->scriptlet_rules << " scriptlet/procedural rules, "
+                 << built->redirect_rules << " redirect rules";
     ad_matcher_.reset();
     ad_mapping_ = built->region.Map();
     std::optional<AdIndexView> view;

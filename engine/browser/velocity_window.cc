@@ -80,6 +80,18 @@
 #include "velocity/browser/split_divider.h"
 #include "velocity/browser/startup_metrics.h"
 #include "velocity/browser/tab_logic.h"
+#include "velocity/browser/favicon_tab_helper.h"
+#include "content/public/browser/storage_partition.h"
+#include "velocity/browser/download_limiter.h"
+#include "content/public/browser/download_item_utils.h"
+#include "base/process/process.h"
+#include "velocity/browser/omnibox_popup.h"
+#include "components/bookmarks/browser/titled_url_match.h"
+#include "components/bookmarks/browser/titled_url_node.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/history/core/browser/history_types.h"
+#include "components/query_parser/query_parser.h"
+#include "ui/gfx/range/range.h"
 #include "velocity/browser/performance_controller.h"
 #include "velocity/browser/tab_suspension.h"
 #include "velocity/browser/ui_style.h"
@@ -236,6 +248,36 @@ bool IsUntouchedNewTab(const TabState& tab) {
          (tab.navigations.size() == 1 &&
           IsNewTabPageURL(tab.navigations[0].virtual_url()));
 }
+
+// The address bar: closes the suggestion list when it loses focus. The
+// hide is posted so a click on a row (the list never takes focus, but some
+// platforms blur first) still lands.
+class OmniboxField : public views::Textfield {
+  METADATA_HEADER(OmniboxField, views::Textfield)
+
+ public:
+  explicit OmniboxField(base::RepeatingClosure on_blur)
+      : on_blur_(std::move(on_blur)) {}
+
+  void OnBlur() override {
+    views::Textfield::OnBlur();
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<OmniboxField> self) {
+              if (self && !self->HasFocus()) self->on_blur_.Run();
+            },
+            weak_factory_.GetWeakPtr()),
+        base::Milliseconds(200));
+  }
+
+ private:
+  base::RepeatingClosure on_blur_;
+  base::WeakPtrFactory<OmniboxField> weak_factory_{this};
+};
+
+BEGIN_METADATA(OmniboxField)
+END_METADATA
 
 }  // namespace
 
@@ -584,7 +626,8 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak),
       vector_icons::kRefreshIcon, u"Reload (Ctrl+R)"));
-  omnibox_ = toolbar->AddChildView(std::make_unique<views::Textfield>());
+  omnibox_ = toolbar->AddChildView(std::make_unique<OmniboxField>(
+      base::BindRepeating(&VelocityWindow::HideSuggestions, weak)));
   omnibox_->set_controller(this);
   omnibox_->SetAccessibleName(u"Address and search bar");
   // Placeholder names the chosen search engine; set in OnSearchEngineChanged().
@@ -713,6 +756,8 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
                                              base::Unretained(this)));
   }
   download_manager_ = browser_context_->GetDownloadManager();
+  static_cast<VelocityBrowserContext*>(browser_context_.get())
+      ->EnsureDownloadHistory();
   download_manager_->AddObserver(this);
   {  // downloads that started before this window existed
     content::DownloadManager::DownloadVector existing;
@@ -822,6 +867,8 @@ content::WebContents* VelocityWindow::AddTab(
   permissions::PermissionRequestManager::CreateForWebContents(contents.get());
   TrackerLearnerTabHelper::CreateForWebContents(contents.get());
   AdMuteTabHelper::CreateForWebContents(contents.get());
+  FaviconTabHelper::CreateForWebContents(contents.get());
+  DownloadLimiter::CreateForWebContents(contents.get());
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if ((foreground || tabs_.size() == 1) && !restoring_) {
@@ -846,6 +893,7 @@ void VelocityWindow::SelectTab(size_t index) {
   tabs_[index]->GetController().LoadIfNecessary();
   UpdatePageViews();
   omnibox_edited_ = false;  // unsent edits belong to the tab we left
+  HideSuggestions();
   UpdateToolbar();
   UpdateTabStrip();
   const GURL& url = active()->GetVisibleURL();
@@ -1263,6 +1311,11 @@ bool VelocityWindow::SuspendTab(
   RestoreTab(light.get(), state);
   light->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(light.get());
+  // Keep showing the page's icon on the suspended tab.
+  FaviconTabHelper::CreateForWebContents(light.get());
+  if (auto* old_icon = FaviconTabHelper::FromWebContents(slot.get()))
+    FaviconTabHelper::FromWebContents(light.get())
+        ->SetFavicon(old_icon->favicon());
   const auto old_id = reinterpret_cast<uintptr_t>(slot.get());
   const auto new_id = reinterpret_cast<uintptr_t>(light.get());
   if (split) {
@@ -1326,9 +1379,32 @@ void VelocityWindow::OnDownloadCreated(content::DownloadManager* manager,
   item->AddObserver(this);
   observed_downloads_.insert(item);
   UpdateDownloadsButton();
+  // A link that opened a new tab only to download a file leaves that tab
+  // blank: close it (never the last tab, never one that showed a page).
+  if (item->GetState() == download::DownloadItem::IN_PROGRESS) {
+    content::WebContents* source =
+        content::DownloadItemUtils::GetWebContents(item);
+    if (source && IndexOf(source) >= 0 && tabs_.size() > 1 &&
+        source->HasLiveOriginalOpenerChain() &&
+        source->GetController().IsInitialBlankNavigation()) {
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(
+                         [](base::WeakPtr<VelocityWindow> w,
+                            base::WeakPtr<content::WebContents> tab) {
+                           if (!w || !tab) return;
+                           const int i = w->IndexOf(tab.get());
+                           if (i >= 0 && w->tabs_.size() > 1 &&
+                               tab->GetController().IsInitialBlankNavigation())
+                             w->CloseTab(static_cast<size_t>(i));
+                         },
+                         weak_factory_.GetWeakPtr(), source->GetWeakPtr()));
+    }
+  }
   // New download: drop the bubble down from the button (active window only).
+  // Not for downloads restored from the saved list at startup.
   if (widget_ && widget_->IsActive() && !item->IsTemporary() &&
-      !item->IsTransient()) {
+      !item->IsTransient() &&
+      item->GetState() == download::DownloadItem::IN_PROGRESS) {
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(
                        [](base::WeakPtr<VelocityWindow> w) {
@@ -1390,11 +1466,17 @@ void VelocityWindow::OnDownloadDestroyed(download::DownloadItem* item) {
 
 void VelocityWindow::UpdateDownloadsButton() {
   if (!downloads_button_) return;
+  // The button shows this session's downloads; older ones (restored from
+  // the saved list) are on the downloads page (Ctrl+J) without it.
+  static const base::Time session_start = base::Process::Current().CreationTime();
   size_t active = 0;
+  bool any = false;
   for (download::DownloadItem* item : observed_downloads_) {
-    if (item->GetState() == download::DownloadItem::IN_PROGRESS) ++active;
+    const bool in_progress =
+        item->GetState() == download::DownloadItem::IN_PROGRESS;
+    if (in_progress) ++active;
+    if (in_progress || item->GetStartTime() >= session_start) any = true;
   }
-  const bool any = !observed_downloads_.empty();
   if (downloads_button_->GetVisible() != any) {
     downloads_button_->SetVisible(any);
     toolbar_->InvalidateLayout();
@@ -1540,6 +1622,7 @@ void VelocityWindow::FocusOmnibox() {
 void VelocityWindow::Navigate(const std::string& text) {
   GURL url = OmniboxTextToURL(
       text, prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine)));
+  HideSuggestions();
   if (!url.is_valid() || !active()) return;
   content::NavigationController::LoadURLParams p(url);
   p.transition_type = ui::PAGE_TRANSITION_TYPED;
@@ -1600,10 +1683,12 @@ void VelocityWindow::UpdateTabStrip() {
     const GURL& url = wc->GetVisibleURL();
     if (url.is_empty() || url.IsAboutBlank()) title.clear();  // "New Tab"
     const uintptr_t id = reinterpret_cast<uintptr_t>(wc.get());
+    auto* icon = FaviconTabHelper::FromWebContents(wc.get());
     infos.push_back({title, wc->IsLoading(), id,
                      split_ && (split_->first == id || split_->second == id),
                      wc->GetController().NeedsReload(),
-                     IsCapturing(wc.get())});
+                     IsCapturing(wc.get()),
+                     icon ? icon->favicon() : gfx::ImageSkia()});
   }
   tab_strip_->SetTabs(infos, active_index_);
 }
@@ -1936,8 +2021,33 @@ void VelocityWindow::CloseContents(content::WebContents* source) {
 bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
                                     const ui::KeyEvent& e) {
   if (e.type() != ui::EventType::kKeyPressed) return false;
+  // Backspace/Delete removes the completion; don't put it straight back.
+  omnibox_inline_allowed_ = e.key_code() != ui::VKEY_BACK &&
+                            e.key_code() != ui::VKEY_DELETE;
+  const bool popup_open = omnibox_popup_ && omnibox_popup_->IsOpen();
+  if (popup_open &&
+      (e.key_code() == ui::VKEY_UP || e.key_code() == ui::VKEY_DOWN)) {
+    const size_t n = omnibox_popup_->size();
+    size_t i = omnibox_popup_->selected();
+    i = e.key_code() == ui::VKEY_DOWN ? (i + 1) % n : (i + n - 1) % n;
+    omnibox_popup_->SetSelected(i);
+    // Show where Enter will go (the typed text for the first row).
+    // SetText doesn't count as an edit (no ContentsChanged).
+    omnibox_->SetText(i == 0 ? omnibox_input_ : DisplayUrlOfRow(i));
+    omnibox_->SetSelectedRange(gfx::Range(omnibox_->GetText().size()));
+    return true;
+  }
   if (e.key_code() == ui::VKEY_RETURN) {
-    Navigate(base::UTF16ToUTF8(sender->GetText()));
+    if (popup_open) {
+      OpenSuggestion(omnibox_popup_->selected());
+    } else {
+      Navigate(base::UTF16ToUTF8(sender->GetText()));
+    }
+    return true;
+  }
+  if (e.key_code() == ui::VKEY_ESCAPE && popup_open) {
+    HideSuggestions();  // first Esc: close the list, keep what was typed
+    omnibox_->SetText(omnibox_input_);
     return true;
   }
   if (e.key_code() == ui::VKEY_ESCAPE && active()) {  // revert edits
@@ -1952,6 +2062,200 @@ bool VelocityWindow::HandleKeyEvent(views::Textfield* sender,
 void VelocityWindow::ContentsChanged(views::Textfield* sender,
                                      const std::u16string& new_contents) {
   omnibox_edited_ = true;  // only user edits reach this, not SetText()
+  omnibox_input_ = new_contents;
+  QuerySuggestions();
+}
+
+void VelocityWindow::QuerySuggestions() {
+  suggest_tracker_.TryCancelAll();
+  if (base::TrimWhitespace(omnibox_input_, base::TRIM_ALL).empty()) {
+    HideSuggestions();
+    return;
+  }
+  // Bookmarks: in memory, matched right away.
+  std::vector<SuggestionCandidate> candidates;
+  if (bookmarks::BookmarkModel* model = bookmark_model();
+      model && model->loaded()) {
+    for (const bookmarks::TitledUrlMatch& m : model->GetBookmarksMatching(
+             omnibox_input_, 10, query_parser::MatchingAlgorithm::DEFAULT)) {
+      SuggestionCandidate c;
+      c.url = m.node->GetTitledUrlNodeUrl();
+      c.title = std::u16string(m.node->GetTitledUrlNodeTitle());
+      c.bookmarked = true;
+      candidates.push_back(std::move(c));
+    }
+  }
+  // History (regular windows only: a private window never suggests what
+  // you visited, and its own visits aren't recorded). Queried on history's
+  // own thread; a newer keystroke cancels this one.
+  auto* ctx = static_cast<VelocityBrowserContext*>(browser_context_.get());
+  history::HistoryService* history =
+      ctx->IsOffTheRecord() ? nullptr : ctx->history_service();
+  if (!history) {
+    OnSuggestionCandidates(omnibox_input_, std::move(candidates));
+    return;
+  }
+  history::QueryOptions options;
+  options.max_count = 40;
+  options.duplicate_policy = history::QueryOptions::REMOVE_ALL_DUPLICATES;
+  history->QueryHistory(
+      omnibox_input_, options,
+      base::BindOnce(
+          [](base::WeakPtr<VelocityWindow> self, std::u16string input,
+             std::vector<SuggestionCandidate> candidates,
+             history::QueryResults results) {
+            if (!self) return;
+            for (const history::URLResult& r : results) {
+              SuggestionCandidate c;
+              c.url = r.url();
+              c.title = r.title();
+              c.visit_count = r.visit_count();
+              c.typed_count = r.typed_count();
+              c.last_visit = r.last_visit();
+              candidates.push_back(std::move(c));
+            }
+            self->OnSuggestionCandidates(std::move(input),
+                                         std::move(candidates));
+          },
+          weak_factory_.GetWeakPtr(), omnibox_input_, std::move(candidates)),
+      &suggest_tracker_);
+}
+
+void VelocityWindow::OnSuggestionCandidates(
+    std::u16string input,
+    std::vector<SuggestionCandidate> candidates) {
+  // Stale (the user kept typing) or no longer editing.
+  if (input != omnibox_input_ || !omnibox_edited_ || !omnibox_->HasFocus())
+    return;
+  const prefs::SearchEngine& engine =
+      prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine));
+  const GURL typed = OmniboxTextToURL(base::UTF16ToUTF8(input), engine);
+  const bool is_search =
+      typed.spec().starts_with(engine.url_prefix);
+  // Complete inline only while the caret is at the end of what was typed.
+  const gfx::Range sel = omnibox_->GetSelectedRange();
+  const bool caret_at_end =
+      sel.is_empty() && sel.end() == omnibox_->GetText().size();
+  SuggestionResult result =
+      RankSuggestions(input, std::move(candidates), typed, is_search,
+                      omnibox_inline_allowed_ && caret_at_end,
+                      base::Time::Now());
+  if (!result.inline_completion.empty() && omnibox_->GetText() == input) {
+    omnibox_->SetText(input + result.inline_completion);
+    omnibox_->SetSelectedRange(
+        gfx::Range(input.size(), input.size() + result.inline_completion.size()));
+  }
+  local_suggestions_ = std::move(result);
+  // Suggestions for an earlier input no longer fit (they're replaced when
+  // the new ones arrive; prefixes of the input keep showing until then).
+  if (!input.starts_with(search_suggestions_for_)) search_suggestions_.clear();
+  ShowSuggestionList();
+  MaybeFetchSearchSuggestions(input, is_search);
+}
+
+void VelocityWindow::MaybeFetchSearchSuggestions(const std::u16string& input,
+                                                 bool is_search) {
+  auto* ctx = static_cast<VelocityBrowserContext*>(browser_context_.get());
+  const prefs::SearchEngine& engine =
+      prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine));
+  const std::string query = base::UTF16ToUTF8(
+      base::TrimWhitespace(input, base::TRIM_ALL));
+  const GURL url = prefs::SuggestURL(engine, query);
+  if (ctx->IsOffTheRecord() || !prefs()->GetBoolean(prefs::kSearchSuggestions) ||
+      !url.is_valid() || !MaySendForSuggestions(input, is_search)) {
+    search_fetcher_.Cancel();
+    if (!search_suggestions_.empty()) {
+      search_suggestions_.clear();
+      ShowSuggestionList();
+    }
+    return;
+  }
+  search_fetcher_.Start(
+      ctx->GetDefaultStoragePartition()->GetURLLoaderFactoryForBrowserProcess(),
+      url, input,
+      base::BindOnce(
+          [](base::WeakPtr<VelocityWindow> self, std::u16string input,
+             std::vector<std::u16string> list) {
+            if (!self || input != self->omnibox_input_ ||
+                !self->omnibox_edited_ || !self->omnibox_->HasFocus()) {
+              return;
+            }
+            self->search_suggestions_ = std::move(list);
+            self->search_suggestions_for_ = input;
+            self->ShowSuggestionList();
+          },
+          weak_factory_.GetWeakPtr(), input));
+}
+
+void VelocityWindow::ShowSuggestionList() {
+  const prefs::SearchEngine& engine =
+      prefs::SearchEngineById(prefs()->GetString(prefs::kSearchEngine));
+  const std::vector<Suggestion>& local = local_suggestions_.rows;
+  // First row (what Enter does), two best history/bookmark matches, the
+  // engine's suggestions, then the remaining matches; 8 rows at most.
+  constexpr size_t kMaxRows = 8;
+  std::vector<Suggestion> rows;
+  size_t next_local = 0;
+  if (!local.empty()) rows.push_back(local[next_local++]);
+  while (next_local < local.size() && next_local < 3)
+    rows.push_back(local[next_local++]);
+  for (const std::u16string& text : search_suggestions_) {
+    if (rows.size() >= kMaxRows) break;
+    Suggestion s;
+    s.kind = Suggestion::Kind::kSearchSuggestion;
+    s.url = prefs::SearchURL(engine, base::UTF16ToUTF8(text));
+    s.display_url = text;
+    rows.push_back(std::move(s));
+  }
+  while (next_local < local.size() && rows.size() < kMaxRows)
+    rows.push_back(local[next_local++]);
+
+  if (!omnibox_popup_) {
+    omnibox_popup_ = std::make_unique<OmniboxPopup>(
+        widget_.get(), base::BindRepeating(&VelocityWindow::OpenSuggestion,
+                                           weak_factory_.GetWeakPtr()));
+  }
+  // Just "search for what you typed" isn't worth a list.
+  if (rows.size() <= 1 && local_suggestions_.inline_completion.empty()) {
+    omnibox_popup_->Hide();
+    return;
+  }
+  // Keep the highlighted row where it was if the list only grew.
+  const size_t selected =
+      omnibox_popup_->IsOpen() ? omnibox_popup_->selected() : 0;
+  omnibox_popup_->Show(rows, selected < rows.size() ? selected : 0,
+                       omnibox_->GetBoundsInScreen(), engine.name);
+}
+
+std::u16string VelocityWindow::DisplayUrlOfRow(size_t row) const {
+  return omnibox_popup_ ? omnibox_popup_->row(row).display_url
+                        : std::u16string();
+}
+
+void VelocityWindow::OpenSuggestion(size_t row) {
+  if (!omnibox_popup_ || row >= omnibox_popup_->size() || !active()) return;
+  const Suggestion s = omnibox_popup_->row(row);
+  if (s.kind == Suggestion::Kind::kSearch) {
+    Navigate(base::UTF16ToUTF8(omnibox_input_));
+    return;
+  }
+
+  HideSuggestions();
+  content::NavigationController::LoadURLParams p(s.url);
+  p.transition_type = s.kind == Suggestion::Kind::kBookmark
+                          ? ui::PAGE_TRANSITION_AUTO_BOOKMARK
+                          : ui::PAGE_TRANSITION_TYPED;
+  omnibox_edited_ = false;
+  active()->GetController().LoadURLWithParams(p);
+  ActiveWebView()->RequestFocus();
+}
+
+void VelocityWindow::HideSuggestions() {
+  suggest_tracker_.TryCancelAll();
+  search_fetcher_.Cancel();
+  search_suggestions_.clear();
+  search_suggestions_for_.clear();
+  if (omnibox_popup_) omnibox_popup_->Hide();
 }
 
 void VelocityWindow::OnWindowClosing() {

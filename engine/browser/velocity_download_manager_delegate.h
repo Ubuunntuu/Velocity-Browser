@@ -1,12 +1,19 @@
 #ifndef VELOCITY_BROWSER_VELOCITY_DOWNLOAD_MANAGER_DELEGATE_H_
 #define VELOCITY_BROWSER_VELOCITY_DOWNLOAD_MANAGER_DELEGATE_H_
 
+#include <optional>
+#include <string>
+
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "content/public/browser/download_manager_delegate.h"
+#include "content/public/browser/web_contents.h"
+#include "ui/base/page_transition_types.h"
+#include "url/origin.h"
 
 namespace content { class BrowserContext; }
+namespace history { class HistoryService; }
 
 namespace velocity {
 
@@ -37,10 +44,26 @@ class VelocityDownloadManagerDelegate : public content::DownloadManagerDelegate 
       content::DownloadOpenDelayedCallback callback) override;
   void OpenDownload(download::DownloadItem* item) override;
   void ShowDownloadInShell(download::DownloadItem* item) override;
+  bool SupportsHistoryLoading() override;
+  // Pages may start one download on their own; more need a click or your
+  // OK (download_limiter.h). Downloads you start yourself aren't limited.
+  void CheckDownloadAllowed(
+      const content::WebContents::Getter& web_contents_getter,
+      const GURL& url,
+      const std::string& request_method,
+      std::optional<url::Origin> request_initiator,
+      bool from_download_cross_origin_redirect,
+      bool content_initiated,
+      const std::string& mime_type,
+      std::optional<ui::PageTransition> page_transition,
+      content::CheckDownloadAllowedCallback check_download_allowed_cb) override;
 
   static base::FilePath DownloadsDirectory();
 
  private:
+  // The profile's history service (holds the saved download list); null
+  // for private profiles.
+  history::HistoryService* History();
   void OnTargetPathChosen(uint32_t download_id,
                           bool dangerous_url,
                           const GURL& url,

@@ -19,6 +19,8 @@ class BrowserContext;
 // (desktop_notifications.h). Clicks and closes go back to the page. Not for
 // private profiles: they don't get notification permission at all. No
 // background push (needs a push service).
+class SkBitmap;
+
 namespace velocity {
 
 class VelocityNotificationService : public content::PlatformNotificationService {
@@ -55,6 +57,7 @@ class VelocityNotificationService : public content::PlatformNotificationService 
   void Show(const std::string& id,
             const GURL& origin,
             const blink::PlatformNotificationData& data,
+            const SkBitmap& icon,
             bool persistent);
   void OnClicked(std::string id, GURL origin, bool persistent);
   void OnClosed(std::string id, GURL origin, bool persistent, bool by_user);

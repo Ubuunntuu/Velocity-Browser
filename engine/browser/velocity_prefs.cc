@@ -10,11 +10,16 @@ namespace velocity::prefs {
 namespace {
 
 constexpr std::array<SearchEngine, 5> kEngines = {{
-    {"duckduckgo", u"DuckDuckGo", "https://duckduckgo.com/?q="},
-    {"brave", u"Brave Search", "https://search.brave.com/search?q="},
-    {"startpage", u"Startpage", "https://www.startpage.com/do/search?q="},
-    {"google", u"Google", "https://www.google.com/search?q="},
-    {"bing", u"Bing", "https://www.bing.com/search?q="},
+    {"duckduckgo", u"DuckDuckGo", "https://duckduckgo.com/?q=",
+     "https://duckduckgo.com/ac/?type=list&q="},
+    {"brave", u"Brave Search", "https://search.brave.com/search?q=",
+     "https://search.brave.com/api/suggest?q="},
+    {"startpage", u"Startpage", "https://www.startpage.com/do/search?q=",
+     "https://www.startpage.com/osuggestions?q="},
+    {"google", u"Google", "https://www.google.com/search?q=",
+     "https://www.google.com/complete/search?client=firefox&q="},
+    // Bing has no working public suggestions endpoint.
+    {"bing", u"Bing", "https://www.bing.com/search?q=", nullptr},
 }};
 
 bool IsOneOf(const std::string& v, std::initializer_list<const char*> allowed) {
@@ -58,6 +63,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kRandomizeFingerprints, true);
   registry->RegisterListPref(kTrackerAllowedSites);
   registry->RegisterBooleanPref(kLearnTrackers, true);
+  registry->RegisterBooleanPref(kSearchSuggestions, true);
   registry->RegisterDictionaryPref(kTrackerSightings);
   registry->RegisterListPref(kLearnedTrackers);
   registry->RegisterListPref(kUnlearnedTrackers);
@@ -77,6 +83,12 @@ const SearchEngine& SearchEngineById(std::string_view id) {
   return kEngines[0];
 }
 
+GURL SuggestURL(const SearchEngine& engine, std::string_view query) {
+  if (!engine.suggest_prefix) return GURL();
+  return GURL(std::string(engine.suggest_prefix) +
+              base::EscapeQueryParamValue(query, /*use_plus=*/true));
+}
+
 GURL SearchURL(const SearchEngine& engine, std::string_view query) {
   return GURL(std::string(engine.url_prefix) +
               base::EscapeQueryParamValue(query, /*use_plus=*/true));
@@ -90,7 +102,7 @@ std::optional<base::Value> ValidateSetting(std::string_view key,
       key == kClearHistoryOnExit || key == kClearCookiesOnExit ||
       key == kClearCacheOnExit || key == kClearDownloadsOnExit ||
       key == kReduceFingerprinting || key == kRandomizeFingerprints ||
-      key == kLearnTrackers) {
+      key == kLearnTrackers || key == kSearchSuggestions) {
     if (value.is_bool()) return value.Clone();
     return std::nullopt;
   }

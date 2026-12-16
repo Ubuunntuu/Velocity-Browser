@@ -4,6 +4,7 @@
 # calls window.close(), which takes the same path as closing the last tab.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+BUS_CONF="$REPO/scripts/lib/hidden-session-bus.conf"
 BIN="${VELOCITY_BIN:-$HOME/chromium/src/out/Velocity/velocity}"
 LIMIT_MS="${1:-1000}"
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
@@ -14,7 +15,7 @@ echo \$? > "$OUT/status"; date +%s%3N > "$OUT/exit_ms"
 EOS
 chmod +x "$OUT/session.sh"
 # Private D-Bus: never touch the desktop session bus (see bench.sh).
-timeout 60 env -u DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session -- kwin_wayland --virtual --width 1024 --height 700 --no-lockscreen \
+timeout 60 env -u DISPLAY -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$OUT/kwin-config" dbus-run-session --config-file="$BUS_CONF" -- kwin_wayland --virtual --width 1024 --height 700 --no-lockscreen \
   --exit-with-session "$OUT/session.sh" >/dev/null 2>&1 || true
 "$REPO/scripts/lib/reap_hidden_sessions.sh"
 # window.close() fires 2.5 s after first paint; measure from there to exit.

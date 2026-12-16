@@ -1,4 +1,7 @@
 #include "velocity/browser/velocity_download_manager_delegate.h"
+#include "components/history/core/browser/history_service.h"
+#include "velocity/browser/velocity_browser_context.h"
+#include "velocity/browser/download_limiter.h"
 
 #include <string>
 #include <string_view>
@@ -102,7 +105,48 @@ void VelocityDownloadManagerDelegate::Shutdown() {
 
 void VelocityDownloadManagerDelegate::GetNextId(
     content::DownloadIdCallback callback) {
+  // With a saved list, ids continue after the saved ones (the manager asks
+  // once, then counts on its own).
+  if (history::HistoryService* history = History()) {
+    history->GetNextDownloadId(std::move(callback));
+    return;
+  }
   std::move(callback).Run(next_id_++);
+}
+
+void VelocityDownloadManagerDelegate::CheckDownloadAllowed(
+    const content::WebContents::Getter& web_contents_getter,
+    const GURL& url,
+    const std::string& request_method,
+    std::optional<url::Origin> request_initiator,
+    bool from_download_cross_origin_redirect,
+    bool content_initiated,
+    const std::string& mime_type,
+    std::optional<ui::PageTransition> page_transition,
+    content::CheckDownloadAllowedCallback check_download_allowed_cb) {
+  content::WebContents* contents =
+      web_contents_getter ? web_contents_getter.Run() : nullptr;
+  DownloadLimiter* limiter =
+      contents ? DownloadLimiter::FromWebContents(contents) : nullptr;
+  // Typed into the address bar / opened from the browser's own UI.
+  const bool by_user =
+      !content_initiated ||
+      (page_transition &&
+       ui::PageTransitionCoreTypeIs(*page_transition, ui::PAGE_TRANSITION_TYPED));
+  if (by_user || !limiter) {
+    std::move(check_download_allowed_cb).Run(true);
+    return;
+  }
+  limiter->CanDownload(std::move(check_download_allowed_cb));
+}
+
+bool VelocityDownloadManagerDelegate::SupportsHistoryLoading() {
+  return History() != nullptr;
+}
+
+history::HistoryService* VelocityDownloadManagerDelegate::History() {
+  auto* context = static_cast<VelocityBrowserContext*>(context_.get());
+  return context->IsOffTheRecord() ? nullptr : context->history_service();
 }
 
 bool VelocityDownloadManagerDelegate::DetermineDownloadTarget(

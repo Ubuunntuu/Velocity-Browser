@@ -198,3 +198,53 @@
 - Security test suite (sandbox, site isolation, file:// and chrome:// out
   of reach, no privileged APIs in pages, certificate errors, refused
   switches, profile file permissions) and THREAT_MODEL.md.
+- Ad blocking: uBlock Origin's `$redirect` / `$redirect-rule` rules. A
+  blocked ad script, pixel or ad-config request gets a harmless built-in
+  stand-in instead of an error (Google Publisher Tag, AdSense, Analytics,
+  Tag Manager, Amazon ads, anti-adblock checkers, blank images/text/XML),
+  so sites that wait for their ad code keep working and can't tell it was
+  blocked. Nothing is fetched from the ad server.
+- Ad blocking: uBlock Origin's procedural cosmetic filters for specific
+  sites (`:has-text()`, `:upward()`, `:has()` with procedural parts,
+  `:not()`, `:matches-css()`, `:matches-attr()`, `:matches-path()`,
+  `:min-text-length()`, `:xpath()`, `:remove()`, `:remove-attr()`,
+  `:remove-class()`, `:style()` without url()). Hides e.g. "Sponsored"
+  posts that have no ad class.
+- Fixed: some uBlock Origin rules VELOCITY can't apply (`$replace=`,
+  `$urlskip=`, `$csp=`, ...) were indexed as plain block rules when their
+  value contained a "/", which could block normal requests (e.g. YouTube
+  playlist data, links in Reddit emails). They're now skipped.
+- Certificate Transparency log list updated daily from Google's public,
+  signed list (the one Chrome uses), checked against a pinned key, never
+  rolled back. CT keeps being enforced between VELOCITY updates.
+- Address-bar suggestions: history and bookmark matches under the address
+  bar as you type, with inline completion of sites you use; keyboard and
+  mouse; never history in private windows.
+- Tab icons: each tab shows the site's favicon (fetched and decoded by the
+  page's sandboxed renderer, size-capped, memory only).
+- The download list is kept across restarts (profile History database);
+  "clear download list on close" still empties it.
+- Fixed: "Suspend background tabs" on velocity://performance crashed the
+  browser (the tab list kept checked pointers to the tabs being destroyed)
+  and could suspend the performance page itself. Found by the new
+  background-tab benchmark (suspending: 795 → 219 MB for 8 heavy tabs).
+- Visited links: purple only on the site you visited them from
+  (Chromium's partitioned visited links), so sites can't sniff history.
+- Downloads: a page may start one download on its own, more need a click
+  or the "download multiple files" prompt; download links no longer leave a
+  blank tab; quitting discards undecided dangerous downloads and their
+  partial files.
+- Notifications show the site's icon.
+- e2e: suites use a throwaway home folder (test downloads no longer land in
+  ~/Downloads); `E2E_PROGRESS=<file>` mirrors a suite's output while it runs.
+- Search suggestions from your search engine in the address-bar list while
+  typing a search (setting; off under Strict/Maximum; never in private
+  windows; never addresses; no cookies).
+- Sites see VELOCITY as a normal Chromium browser: User-Agent client hints
+  (`Sec-CH-UA*`) are now sent (none were), `Accept-Language` and
+  `Accept-Encoding` (zstd) match Chrome's, and `window.chrome`
+  (`loadTimes()`, `csi()`, `app`) exists. Google's sign-in refused VELOCITY
+  without these. Found by comparing against stock Chromium 159
+  (`scripts/e2e/compare_browsers.mjs`).
+- Fixed: visiting a page that answers 404 crashed the browser (history
+  visits to error pages must be recorded hidden).

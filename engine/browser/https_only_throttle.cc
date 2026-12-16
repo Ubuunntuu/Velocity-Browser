@@ -141,7 +141,28 @@ content::NavigationThrottle::ThrottleCheckResult HttpsOnlyThrottle::Check() {
 
 content::NavigationThrottle::ThrottleCheckResult
 HttpsOnlyThrottle::WillStartRequest() {
-  return Check();
+  ThrottleCheckResult result = Check();
+  // Our https attempt: give it kHttpsFallbackDelay to answer.
+  Pending* pending = GetPending(navigation_handle()->GetWebContents());
+  if (result.action() == PROCEED && pending &&
+      navigation_handle()->GetURL() == pending->https_url) {
+    fallback_timer_.Start(FROM_HERE, kHttpsFallbackDelay, this,
+                          &HttpsOnlyThrottle::OnFallbackTimeout);
+  }
+  return result;
+}
+
+void HttpsOnlyThrottle::OnFallbackTimeout() {
+  content::WebContents* wc = navigation_handle()->GetWebContents();
+  Pending* pending = GetPending(wc);
+  if (!pending) return;
+  const GURL http_url = pending->http_url;
+  wc->RemoveUserData(kPendingKey);
+  SecurityLog::Record(wc->GetBrowserContext(), SecurityEvent::kHttpsWarning,
+                      http_url, "timeout");
+  // Starting the warning page's navigation cancels the hanging one.
+  LoadSoon(wc, NotSecureWarningURL(http_url, "failed"),
+           ui::PAGE_TRANSITION_AUTO_TOPLEVEL, content::Referrer());
 }
 
 content::NavigationThrottle::ThrottleCheckResult
@@ -151,6 +172,7 @@ HttpsOnlyThrottle::WillRedirectRequest() {
 
 content::NavigationThrottle::ThrottleCheckResult
 HttpsOnlyThrottle::WillFailRequest() {
+  fallback_timer_.Stop();
   content::NavigationHandle* nav = navigation_handle();
   content::WebContents* wc = nav->GetWebContents();
   Pending* pending = GetPending(wc);
@@ -170,6 +192,7 @@ HttpsOnlyThrottle::WillFailRequest() {
 content::NavigationThrottle::ThrottleCheckResult
 HttpsOnlyThrottle::WillProcessResponse() {
   // The upgraded page answered over https: done with it.
+  fallback_timer_.Stop();
   content::WebContents* wc = navigation_handle()->GetWebContents();
   if (Pending* pending = GetPending(wc);
       pending && !navigation_handle()->GetRedirectChain().empty() &&

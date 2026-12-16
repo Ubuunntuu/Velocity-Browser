@@ -197,6 +197,35 @@ try {
     return `compliant; ${verified.length} SCTs verified (${[...new Set(verified.map((t) => t.logDescription))].slice(0, 3).join(', ')})`;
   });
 
+  await check('CT log list: Google\'s signed list is downloaded, checked and used', async () => {
+    // Fetched ~20 s after start when there's no fresh saved copy.
+    await until(() => /VELOCITY CT log list from .*: \d+ logs/.test(log), 60000, 'list update');
+    const line = log.match(/VELOCITY CT log list from .*/)[0];
+    const dir = path.join(PROFILE, 'Certificate Transparency');
+    expect(fs.existsSync(path.join(dir, 'log_list.json')) && fs.existsSync(path.join(dir, 'log_list.sig')),
+           'list not saved');
+    await tab.go('chrome://velocity-security/');
+    await until(() => tab.eval(`typeof send === 'function'`), 10000, 'security page');
+    const s = await tab.eval(`send('get')`);
+    expect(s.ctListUpdated === true && s.ctEnforced === true, `page: ${JSON.stringify({u: s.ctListUpdated, e: s.ctEnforced})}`);
+    // Still compliant with the new list in the network service.
+    await cdp.send('Network.enable', {}, tab.sessionId);
+    const seen = new Promise((resolve) => {
+      cdp.listeners.push((msg) => {
+        if (msg.method === 'Network.responseReceived' && msg.sessionId === tab.sessionId &&
+            msg.params.type === 'Document' && msg.params.response.url.startsWith('https://www.mozilla.org/')) {
+          resolve(msg.params.response.securityDetails);
+        }
+      });
+    });
+    await tab.go('https://www.mozilla.org/');
+    const sec = await Promise.race([seen, sleep(20000).then(() => null)]);
+    await cdp.send('Network.disable', {}, tab.sessionId);
+    expect(sec && sec.certificateTransparencyCompliance === 'compliant',
+           `compliance with updated list: ${sec?.certificateTransparencyCompliance}`);
+    return `${line.replace(/^.*VELOCITY /, '')}; saved; security center shows it; mozilla.org compliant`;
+  });
+
   await check('Profile files are private to this user', async () => {
     const mode = (p) => (fs.statSync(p).mode & 0o777).toString(8);
     const dirs = [PROFILE, path.join(PROFILE, 'Default')].filter((p) => fs.existsSync(p));

@@ -31,6 +31,22 @@ std::optional<std::string> CanonicalScriptletName(std::string_view name);
 // Parses one list line; nullopt if it isn't a supported scriptlet rule.
 std::optional<ScriptletRule> ParseScriptletRule(std::string_view line);
 
+// Procedural cosmetic rules ("example.com##.card:has-text(Sponsored)",
+// ":upward(2)", ":remove()", ":style(...)", ...) can't be plain CSS; they
+// run as this internal scriptlet with the selector as its one argument
+// (VELOCITY's own matcher in renderer/scriptlets_js.h). Lists can't name
+// it in +js(...).
+inline constexpr char kProceduralScriptlet[] = "velocity-procedural";
+
+// Whether a cosmetic selector uses uBO / ABP procedural operators.
+bool IsProceduralSelector(std::string_view selector);
+
+// Parses a site-specific procedural rule ("##" / "#?#", or an exception
+// "#@#" / "#@?#"); nullopt for anything else, generic procedural rules
+// (too costly on every page), unsupported operators, or :style() values
+// that could load something (url(), ...).
+std::optional<ScriptletRule> ParseProceduralRule(std::string_view line);
+
 // Compact text form stored in the ad index (one rule per line, fields
 // separated by \t, values with \t / \n rejected when parsing).
 std::string SerializeScriptlets(const std::vector<ScriptletRule>& rules);

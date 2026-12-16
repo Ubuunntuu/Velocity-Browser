@@ -90,3 +90,42 @@ news.com##+js(trusted-set-cookie, a, b)
 }
 
 }  // namespace velocity
+
+namespace velocity {
+
+TEST(Scriptlets, ProceduralRules) {
+  std::optional<ScriptletRule> r =
+      ParseProceduralRule("a.com,~b.a.com##div:has-text(Ad):upward(1)");
+  ASSERT_TRUE(r);
+  EXPECT_EQ(kProceduralScriptlet, r->name);
+  EXPECT_EQ(std::vector<std::string>{"div:has-text(Ad):upward(1)"}, r->args);
+  EXPECT_EQ(std::vector<std::string>{"a.com"}, r->include);
+  EXPECT_EQ(std::vector<std::string>{"b.a.com"}, r->exclude);
+
+  EXPECT_FALSE(ParseProceduralRule("a.com##.plain"));       // plain CSS
+  EXPECT_FALSE(ParseProceduralRule("##div:has-text(x)"));   // generic
+  EXPECT_FALSE(ParseProceduralRule("a.com##+js(aopr, x)"));  // scriptlet
+  EXPECT_FALSE(ParseProceduralRule("a.com##.x:others()"));  // unsupported
+  for (const char* bad :
+       {"a.com##.x:style(background:url(//t.example/p))",
+        "a.com##.x:style(color:red} body{display:none)",
+        "a.com##.x:style(color:red/*)", "a.com##.x:style(@import x)"}) {
+    EXPECT_FALSE(ParseProceduralRule(bad)) << bad;
+  }
+  EXPECT_TRUE(ParseProceduralRule("a.com##.x:style(height: 0 !important)"));
+
+  // Exceptions cancel the same rule, like scriptlets.
+  std::optional<ScriptletRule> ex =
+      ParseProceduralRule("sub.a.com#@#div:has-text(Ad):upward(1)");
+  ASSERT_TRUE(ex);
+  EXPECT_TRUE(ex->exception);
+  std::vector<ScriptletRule> rules = {*r, *ex};
+  ScriptletTable table(DeserializeScriptlets(SerializeScriptlets(rules)));
+  EXPECT_EQ(1u, table.ForHost("www.a.com").size());
+  EXPECT_TRUE(table.ForHost("sub.a.com").empty());
+
+  // Lists can't call it as a scriptlet.
+  EXPECT_FALSE(ParseScriptletRule("a.com##+js(velocity-procedural, .x)"));
+}
+
+}  // namespace velocity

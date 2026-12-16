@@ -259,7 +259,8 @@ class PerformanceHandler : public content::WebUIMessageHandler {
     if (args.size() != 2 || !args[0].is_string() || !args[1].is_int()) return;
     AllowJavascript();
     content::WebContents* tab = FindTab(args[1].GetInt());
-    const bool done = tab && VelocityWindow::SuspendNow(context(), tab);
+    const bool done =
+        tab && Suspendable(tab) && VelocityWindow::SuspendNow(context(), tab);
     ResolveJavascriptCallback(args[0], base::Value(done));
   }
 
@@ -267,15 +268,31 @@ class PerformanceHandler : public content::WebUIMessageHandler {
   void HandleSuspendAll(const base::ListValue& args) {
     if (args.size() != 1 || !args[0].is_string()) return;
     AllowJavascript();
-    int count = 0;
-    // Suspending replaces only that tab's WebContents; the others in the
-    // list stay valid.
+    // Pick the tabs first: suspending destroys a tab's WebContents, and
+    // TabsOf()'s list holds checked pointers that must not outlive it.
+    std::vector<content::WebContents*> targets;
     for (const VelocityWindow::TabStatus& t :
          VelocityWindow::TabsOf(context())) {
-      if (!t.shown && VelocityWindow::SuspendNow(context(), t.contents))
-        ++count;
+      if (!t.shown && Suspendable(t.contents)) targets.push_back(t.contents);
+    }
+    // Suspending one tab replaces only that tab's WebContents; the other
+    // targets stay valid.
+    int count = 0;
+    for (content::WebContents* tab : targets) {
+      if (VelocityWindow::SuspendNow(context(), tab)) ++count;
     }
     ResolveJavascriptCallback(args[0], base::Value(count));
+  }
+
+  // Never this page itself (suspending it would destroy this handler in the
+  // middle of the call) nor other internal pages (same rule as the
+  // per-row button).
+  bool Suspendable(content::WebContents* tab) {
+    if (tab == web_ui()->GetWebContents()) return false;
+    GURL url = tab->GetVisibleURL();
+    InternalToVelocityURL(&url);
+    return !url.SchemeIs(kVelocityScheme) &&
+           !url.SchemeIs(content::kChromeUIScheme);
   }
 
   struct Previous {

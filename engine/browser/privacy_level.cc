@@ -24,6 +24,7 @@ constexpr const char* kLevelPrefs[] = {
     prefs::kRandomizeFingerprints, prefs::kWarnDangerousSites,
     prefs::kClearHistoryOnExit, prefs::kClearCookiesOnExit,
     prefs::kClearCacheOnExit,   prefs::kClearDownloadsOnExit,
+    prefs::kSearchSuggestions,
 };
 // Site permissions a level may block by default (the rest always ask).
 constexpr const char* kLevelPermissions[] = {"location", "notifications",
@@ -46,6 +47,7 @@ std::optional<PrivacySnapshot> PrivacyBundle(std::string_view level) {
   s.dns_mode = "strict";
   s.blocked_by_default = {"location", "notifications", "sensors", "midi"};
   s.prefs[prefs::kClearCacheOnExit] = true;
+  s.prefs[prefs::kSearchSuggestions] = false;  // typing stays on this device
   if (level == "strict") return s;
   // Maximum: nothing of a session survives it — cookies and site data
   // (you're signed out everywhere), history and the download list are

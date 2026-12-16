@@ -51,8 +51,10 @@ def call(connection, sender, path, iface, method, params, invocation):
         app, replaces, icon, summary, body, actions, hints, timeout = params.unpack()
         nid = replaces or next_id[0] + 1
         next_id[0] = max(next_id[0], nid)
+        image = hints.get('image-data')
         log({'call': 'Notify', 'id': nid, 'app': app, 'summary': summary,
-             'body': body, 'actions': list(actions), 'timeout': timeout})
+             'body': body, 'actions': list(actions), 'timeout': timeout,
+             'image': [image[0], image[1], image[5], len(image[6])] if image else None})
         invocation.return_value(GLib.Variant('(u)', (nid,)))
     elif method == 'CloseNotification':
         (nid,) = params.unpack()

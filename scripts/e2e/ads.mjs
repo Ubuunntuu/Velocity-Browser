@@ -34,6 +34,18 @@ const rules = [
   'news.localhost##+js(json-prune, playerAds adPlacements)',
   'news.localhost##+js(nowoif)',
   'news.localhost##+js(trusted-set-constant, trustedProbe, 1)',  // never run
+  // $redirect: blocked ad resources replaced by harmless stand-ins.
+  '||adserver.localhost^*/tag/gpt.js$script,redirect=googletagservices.com/gpt.js:5',
+  '||adserver.localhost^*/px.gif$image,redirect-rule=1x1.gif',
+  '@@||adserver.localhost^*/px.gif$image,redirect-rule,domain=shop.localhost',
+  // Procedural cosmetic filters.
+  'news.localhost,shop.localhost##.post:has-text(Sponsored)',
+  'shop.localhost#@#.post:has-text(Sponsored)',
+  'news.localhost##.label:has-text(/promoted/i):upward(2)',
+  'news.localhost##.zap:remove()',
+  'news.localhost##.dim:style(opacity: 0.25 !important)',
+  'news.localhost##.box:has(> .badge:has-text(AD))',
+  'news.localhost##.x:style(background: url(http://evil.localhost/t.png))',  // refused
 ];
 for (let i = 0; i < 6000; i++) rules.push(`||filler${i}.invalid^`);
 fs.mkdirSync(LISTS, {recursive: true});
@@ -47,8 +59,47 @@ const INDEX = path.join(LISTS, 'ads.index');
 
 let port;
 const url = (host, p) => `http://${host}.localhost:${port}${p}`;
+const hits = [];  // request paths the server saw
 const server = http.createServer((req, res) => {
   const p = req.url.split('?')[0];
+  hits.push(`${req.headers.host.split('.')[0]}${p}`);
+  if (p === '/redirect.html') {
+    res.writeHead(200, {'content-type': 'text/html'});
+    res.end(`<!doctype html><title>redirects</title>
+      <script src="${url('adserver', '/tag/gpt.js')}"></script>
+      <script>
+        window.result = {gpt: typeof googletag === 'object' && googletag.apiReady === true};
+        let ran = false;
+        try { googletag.cmd.push(() => { ran = true; }); } catch (e) {}
+        result.cmd = ran;
+        try { result.slot = typeof googletag.defineSlot('/1/x', [300, 250], 'd')
+                  .addService(googletag.pubads()).setTargeting('a', 'b') === 'object'; }
+        catch (e) { result.slot = String(e); }
+      </script>
+      <img src="${url('adserver', '/px.gif')}" onload="result.px = 'loaded'"
+           onerror="result.px = 'blocked'">`);
+    return;
+  }
+  if (p === '/proc.html') {
+    res.writeHead(200, {'content-type': 'text/html'});
+    res.end(`<!doctype html><title>procedural</title>
+      <div class="post" id="p1">Sponsored · buy now</div>
+      <div class="post" id="p2">Real news</div>
+      <div class="card" id="c1"><div><span class="label">PROMOTED</span></div></div>
+      <div class="card" id="c2"><div><span class="label">Story</span></div></div>
+      <div class="zap" id="z">remove me</div>
+      <div class="dim" id="d">dim me</div>
+      <div class="x" id="x">x</div>
+      <div class="box" id="b1"><span class="badge">AD</span></div>
+      <div class="box" id="b2"><span><span class="badge">AD</span></span></div>
+      <script>
+        setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+            '<div class="post" id="p3">Sponsored, added later</div>'), 1000);
+        window.shown = (id) => { const e = document.getElementById(id);
+          return e ? getComputedStyle(e).display !== 'none' : null; };
+      </script>`);
+    return;
+  }
   if (p.endsWith('.png')) { res.writeHead(200, {'content-type': 'image/png'}); res.end(PNG); return; }
   if (p.endsWith('.js')) {
     res.writeHead(200, {'content-type': 'text/javascript'});
@@ -159,8 +210,10 @@ try {
   await check('Ad lists loaded and their index cached', async () => {
     await until(() => fs.existsSync(INDEX), 15000, 'index cache');
     const head = fs.readFileSync(INDEX).subarray(0, 4).toString('latin1');
-    expect(head === 'VAD3', `cache header ${JSON.stringify(head)}`);
+    expect(head === 'VAD4', `cache header ${JSON.stringify(head)}`);
     expect(/ad blocking: \d+ URL rules, [1-9]\d* hiding rules/.test(log), 'no hiding rules logged');
+    const m = /(\d+) scriptlet\/procedural rules, (\d+) redirect rules/.exec(log);
+    expect(m && Number(m[2]) === 2, `redirect rules: ${m?.[0]}`);
     return `${Math.round(fs.statSync(INDEX).size / 1024)} KB index`;
   });
 
@@ -230,6 +283,47 @@ try {
     expect(o.aopr === 'read' && o.set === 'true' && o.prune.includes('playerAds'),
            `other site affected: ${JSON.stringify(o)}`);
     return 'aopr, set, json-prune, nowoif on news; trusted-* ignored; other site untouched';
+  });
+
+  await check('$redirect: ad script and pixel replaced by stand-ins, never fetched', async () => {
+    hits.length = 0;
+    await tab.go(url('news', '/redirect.html'));
+    await until(async () => (await tab.eval('document.readyState')) === 'complete', 10000, 'redirect page');
+    const r = await until(async () => { const x = await tab.eval('window.result'); return x.px && x; },
+                          5000, 'pixel');
+    expect(r.gpt === true && r.cmd === true && r.slot === true, `gpt stand-in: ${JSON.stringify(r)}`);
+    expect(r.px === 'loaded', `pixel: ${r.px}`);
+    const leaked = hits.filter((h) => h.startsWith('adserver'));
+    expect(!leaked.length, `ad server was contacted: ${leaked}`);
+    return 'googletag API works (cmd queue, slots); 1x1 pixel loads; no request reached the ad server';
+  });
+  await check('@@...$redirect-rule: still blocked, no stand-in', async () => {
+    await tab.go(url('shop', '/redirect.html'));
+    await until(async () => (await tab.eval('document.readyState')) === 'complete', 10000, 'shop redirect page');
+    const r = await until(async () => { const x = await tab.eval('window.result'); return x.px && x; },
+                          5000, 'pixel');
+    expect(r.px === 'blocked', `pixel on shop: ${r.px}`);
+    return 'pixel blocked on shop.localhost';
+  });
+
+  await check('Procedural filters: has-text, upward, has, remove, style; late content too', async () => {
+    await tab.go(url('news', '/proc.html'));
+    await until(async () => (await tab.eval('document.readyState')) === 'complete', 10000, 'proc page');
+    const r = await until(async () => {
+      const x = await tab.eval(`['p1', 'p2', 'c1', 'c2', 'z', 'b1', 'b2', 'p3', 'x'].map(shown)`);
+      return x[7] === false && x;
+    }, 6000, 'late post hidden');
+    expect(r.join() === 'false,true,false,true,,false,true,false,true', `shown: ${r}`);
+    const opacity = await tab.eval(`getComputedStyle(document.getElementById('d')).opacity`);
+    expect(opacity === '0.25', `:style opacity ${opacity}`);
+    const bg = await tab.eval(`getComputedStyle(document.getElementById('x')).backgroundImage`);
+    expect(bg === 'none', `:style url() applied: ${bg}`);
+    await tab.go(url('shop', '/proc.html'));
+    await until(async () => (await tab.eval('document.readyState')) === 'complete', 10000, 'shop proc page');
+    await sleep(2000);
+    const shop = await tab.eval(`['p1', 'p3'].map(shown)`);
+    expect(shop.join() === 'true,true', `#@# exception on shop: ${shop}`);
+    return 'sponsored/promoted/AD-badge cards hidden, plain ones kept; removed; dimmed; url() refused; #@# works';
   });
 
   await check('Settings shows "Block ads" on; off lets ads and frames load', async () => {

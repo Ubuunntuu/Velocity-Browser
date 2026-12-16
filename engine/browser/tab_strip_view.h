@@ -14,6 +14,7 @@
 #include "ui/gfx/animation/linear_animation.h"
 #include "ui/events/event_handler.h"
 #include "ui/gfx/geometry/vector2d.h"
+#include "ui/gfx/image/image_skia.h"
 #include "ui/views/view.h"
 #include "velocity/browser/tab_logic.h"
 #include "velocity/browser/ui_style.h"
@@ -61,6 +62,7 @@ struct TabInfo {
   bool paired = false;  // one half of the split screen
   bool suspended = false;  // memory freed; reloads when shown
   bool capturing = false;  // using the camera or microphone right now
+  gfx::ImageSkia favicon;  // null: none yet (no icon is drawn)
 };
 
 // Horizontal tab strip: one view per tab plus a "+" button. Tabs share the

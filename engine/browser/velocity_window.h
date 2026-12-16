@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "base/callback_list.h"
+#include "base/task/cancelable_task_tracker.h"
 #include "base/timer/timer.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
@@ -26,6 +27,8 @@
 #include "url/gurl.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "velocity/browser/bubble_toggle.h"
+#include "velocity/browser/omnibox_suggestions.h"
+#include "velocity/browser/search_suggestions.h"
 #include "velocity/browser/session_store.h"
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/browser/tab_strip_view.h"
@@ -45,6 +48,7 @@ class WidgetDelegate;
 namespace velocity {
 
 class BookmarkBarView;
+class OmniboxPopup;
 class VelocityBrowserContext;
 
 // Browser window: tab strip, toolbar (back/forward/reload/omnibox) and one
@@ -206,6 +210,16 @@ class VelocityWindow : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> NewContents(
       scoped_refptr<content::SiteInstance> site = nullptr);
   void Navigate(const std::string& text);
+  // Address-bar suggestions (omnibox_suggestions.h, omnibox_popup.h).
+  void QuerySuggestions();
+  void OnSuggestionCandidates(std::u16string input,
+                              std::vector<SuggestionCandidate> candidates);
+  void OpenSuggestion(size_t row);
+  // Shows the local matches merged with the engine's search suggestions.
+  void ShowSuggestionList();
+  void MaybeFetchSearchSuggestions(const std::u16string& input, bool is_search);
+  void HideSuggestions();
+  std::u16string DisplayUrlOfRow(size_t row) const;
   void UpdateToolbar();
   void UpdateTabStrip();
   void FocusOmnibox();
@@ -279,6 +293,16 @@ class VelocityWindow : public content::WebContentsDelegate,
   PrefChangeRegistrar pref_change_registrar_;
   size_t active_index_ = 0;
   bool omnibox_edited_ = false;  // user typed since the last navigation
+  // What the user typed (without inline completion), and whether the last
+  // edit may be completed inline (not right after Backspace/Delete).
+  std::u16string omnibox_input_;
+  bool omnibox_inline_allowed_ = true;
+  std::unique_ptr<OmniboxPopup> omnibox_popup_;
+  SuggestionResult local_suggestions_;      // history/bookmarks for the input
+  std::vector<std::u16string> search_suggestions_;  // from the engine
+  std::u16string search_suggestions_for_;   // the input they belong to
+  SearchSuggestionFetcher search_fetcher_;
+  base::CancelableTaskTracker suggest_tracker_;
   std::vector<ui::Accelerator> accelerators_;
   views::UnhandledKeyboardEventHandler unhandled_keyboard_;
   raw_ptr<TabStripView> tab_strip_ = nullptr;
