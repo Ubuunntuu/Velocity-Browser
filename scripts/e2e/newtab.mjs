@@ -194,6 +194,19 @@ try {
     return prefs?.velocity?.new_tab_page ?? 'saved (write pending)';
   });
 
+  await check('The page arrives with the saved background (no switch after loading)', async () => {
+    await ntp();
+    await call('set', 'background', 'gradient:5');
+    await ntp();
+    const css = await tab.eval(`[...document.styleSheets].filter((x) => (x.href || '').endsWith('/state.css'))
+      .map((x) => [...x.cssRules].map((r) => r.cssText).join(' ')).join(' ')`);
+    expect(/#bg \{ background: linear-gradient\(135deg, (rgb\(28, 30, 34\)|#1c1e22)/.test(css), `state.css: ${css}`);
+    const ready = await tab.eval(`document.documentElement.classList.contains('ready')`);
+    expect(ready, 'page content never shown');
+    await call('set', 'background', 'default');
+    return css.slice(0, 90);
+  });
+
   await check('Reset restores defaults', async () => {
     await ntp();
     const s = await call('reset');
@@ -207,8 +220,49 @@ try {
   cdp?.close();
   browser.kill('SIGTERM');
   await sleep(1500);
-  server.close();
 }
+
+// A new tab's page background is darkened so it doesn't flash white
+// before the page draws; a website opened from that tab must get the
+// normal white back. (Started with no address, the first tab opens
+// velocity://newtab the way Ctrl+T does.)
+await check('A website opened from a new tab has its normal white background', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-ntpbg-'));
+  const b = spawn(BIN, [`--user-data-dir=${dir}`, '--velocity-test-automation-port=0',
+                        '--no-first-run'], {stdio: ['ignore', 'ignore', 'pipe']});
+  b.stderr.on('data', (d) => { log += d; });
+  let c;
+  try {
+    c = await connect(dir);
+    const t = await attachPage(c);
+    const first = await until(async () => { const u = await t.url(); return u && u !== 'about:blank' && u; },
+                              15000, 'first page');
+    expect(/^(chrome|velocity):\/\/newtab/.test(first), `first tab is ${first}`);
+    await t.go(`${LOCAL}/plain`);
+    await until(async () => (await t.eval('document.readyState')) === 'complete', 15000, 'site');
+    await c.send('Page.bringToFront', {}, t.sessionId).catch(() => {});
+    await sleep(500);
+    const shot = await Promise.race([
+      c.send('Page.captureScreenshot',
+             {format: 'png', clip: {x: 400, y: 300, width: 1, height: 1, scale: 1}}, t.sessionId),
+      sleep(5000).then(() => null)]);
+    expect(shot, 'screenshot timed out');
+    const rgb = await t.eval(`new Promise((r) => { const i = new Image(); i.onload = () => {
+      const k = document.createElement('canvas'); k.width = k.height = 1;
+      const g = k.getContext('2d'); g.drawImage(i, 0, 0);
+      r(Array.from(g.getImageData(0, 0, 1, 1).data.slice(0, 3)).join(',')); };
+      i.src = 'data:image/png;base64,${shot.data}'; })`);
+    // (A screenshot can be off by one from color conversion.)
+    expect(rgb.split(',').every((v) => Number(v) >= 250), `site background is rgb(${rgb}), not white`);
+    return `first tab ${first}; site rgb(${rgb})`;
+  } finally {
+    c?.close();
+    b.kill('SIGTERM');
+    await sleep(1500);
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+server.close();
 
 const crashed = /FATAL|Check failed/.test(log);
 if (crashed) results.push({name: 'no crash', ok: false, detail: log.match(/.*(FATAL|Check failed).*/)[0]});

@@ -30,6 +30,7 @@
 #include "velocity/browser/velocity_prefs.h"
 #include "velocity/common/velocity_urls.h"
 #include "velocity/browser/velocity_browser_main_parts.h"
+#include "velocity/extensions/browser/extension_content_hooks.h"
 
 namespace velocity {
 
@@ -54,7 +55,9 @@ void VelocityContentBrowserClient::AppendExtraCommandLineSwitches(
   if (command_line->GetSwitchValueASCII("type") != "renderer") return;
   content::RenderProcessHost* host =
       content::RenderProcessHost::FromID(child_process_id);
-  if (host) AppendFingerprintSwitches(command_line, host->GetBrowserContext());
+  if (!host) return;
+  AppendFingerprintSwitches(command_line, host->GetBrowserContext());
+  extension_hooks::AppendRendererSwitches(command_line, host);
 }
 
 std::string VelocityContentBrowserClient::GetAcceptLangs(
@@ -189,5 +192,133 @@ VelocityContentBrowserClient::CreateDevToolsManagerDelegate() {
   return std::make_unique<content::DevToolsManagerDelegate>();
 }
 #endif
+
+// Extension support -------------------------------------------------------
+
+void VelocityContentBrowserClient::SiteInstanceGotProcessAndSite(
+    content::SiteInstance* site_instance) {
+  extension_hooks::SiteInstanceGotProcessAndSite(site_instance);
+}
+
+bool VelocityContentBrowserClient::IsHandledURL(const GURL& url) {
+  return extension_hooks::IsExtensionURL(url) ||
+         content::ContentBrowserClient::IsHandledURL(url);
+}
+
+bool VelocityContentBrowserClient::ShouldUseProcessPerSite(
+    content::BrowserContext* browser_context,
+    const content::SecurityPrincipal& security_principal) {
+  return extension_hooks::ShouldUseProcessPerSite(browser_context,
+                                                  security_principal);
+}
+
+void VelocityContentBrowserClient::GetAdditionalAllowedSchemesForFileSystem(
+    std::vector<std::string>* additional_schemes) {
+  additional_schemes->push_back("chrome-extension");
+}
+
+mojo::PendingRemote<network::mojom::URLLoaderFactory>
+VelocityContentBrowserClient::CreateNonNetworkNavigationURLLoaderFactory(
+    const std::string& scheme,
+    content::FrameTreeNodeId frame_tree_node_id) {
+  return extension_hooks::CreateNavigationLoaderFactory(scheme,
+                                                        frame_tree_node_id);
+}
+
+void VelocityContentBrowserClient::
+    RegisterNonNetworkWorkerMainResourceURLLoaderFactories(
+        content::BrowserContext* browser_context,
+        const std::optional<url::Origin>& request_initiator,
+        network::mojom::RequestDestination,
+        NonNetworkURLLoaderFactoryMap* factories) {
+  extension_hooks::RegisterWorkerMainResourceFactories(
+      browser_context, request_initiator, factories);
+}
+
+void VelocityContentBrowserClient::
+    RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(
+        content::BrowserContext* browser_context,
+        NonNetworkURLLoaderFactoryMap* factories) {
+  extension_hooks::RegisterServiceWorkerUpdateFactories(browser_context,
+                                                        factories);
+}
+
+void VelocityContentBrowserClient::
+    RegisterNonNetworkSubresourceURLLoaderFactories(
+        int render_process_id,
+        int render_frame_id,
+        const std::optional<url::Origin>&,
+        NonNetworkURLLoaderFactoryMap* factories) {
+  extension_hooks::RegisterSubresourceFactories(render_process_id,
+                                                render_frame_id, factories);
+}
+
+void VelocityContentBrowserClient::ExposeInterfacesToRenderer(
+    service_manager::BinderRegistry*,
+    blink::AssociatedInterfaceRegistry* associated_registry,
+    content::RenderProcessHost* render_process_host) {
+  extension_hooks::ExposeInterfacesToRenderer(associated_registry,
+                                              render_process_host);
+}
+
+void VelocityContentBrowserClient::
+    RegisterAssociatedInterfaceBindersForServiceWorker(
+        const content::ServiceWorkerVersionBaseInfo& info,
+        blink::AssociatedInterfaceRegistry& associated_registry) {
+  extension_hooks::RegisterServiceWorkerAssociatedBinders(info,
+                                                          associated_registry);
+}
+
+void VelocityContentBrowserClient::
+    RegisterAssociatedInterfaceBindersForRenderFrameHost(
+        content::RenderFrameHost& render_frame_host,
+        blink::AssociatedInterfaceRegistry& associated_registry) {
+  content::ContentBrowserClient::
+      RegisterAssociatedInterfaceBindersForRenderFrameHost(render_frame_host,
+                                                           associated_registry);
+  extension_hooks::RegisterFrameAssociatedBinders(render_frame_host,
+                                                  associated_registry);
+}
+
+void VelocityContentBrowserClient::RegisterBrowserInterfaceBindersForFrame(
+    content::RenderFrameHost* render_frame_host,
+    mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
+  extension_hooks::RegisterFrameBinders(render_frame_host, map);
+}
+
+void VelocityContentBrowserClient::OverrideURLLoaderFactoryParams(
+    content::BrowserContext* browser_context,
+    const url::Origin& origin,
+    bool is_for_isolated_world,
+    bool is_for_service_worker,
+    network::mojom::URLLoaderFactoryParams* factory_params) {
+  extension_hooks::OverrideURLLoaderFactoryParams(
+      browser_context, origin, is_for_isolated_world, is_for_service_worker,
+      factory_params);
+}
+
+void VelocityContentBrowserClient::WillCreateURLLoaderFactory(
+    content::BrowserContext* browser_context,
+    content::RenderFrameHost* frame,
+    int render_process_id,
+    URLLoaderFactoryType type,
+    const url::Origin& request_initiator,
+    const net::IsolationInfo&,
+    std::optional<int64_t> navigation_id,
+    ukm::SourceIdObj ukm_source_id,
+    network::URLLoaderFactoryBuilder& factory_builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client,
+    bool* bypass_redirect_checks,
+    bool*,
+    network::mojom::URLLoaderFactoryOverridePtr*,
+    scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
+    bool) {
+  bool proxied = extension_hooks::MaybeProxyURLLoaderFactory(
+      browser_context, frame, render_process_id, type, request_initiator,
+      std::move(navigation_id), ukm_source_id, factory_builder, header_client,
+      std::move(navigation_response_task_runner));
+  if (bypass_redirect_checks) *bypass_redirect_checks = proxied;
+}
 
 }  // namespace velocity

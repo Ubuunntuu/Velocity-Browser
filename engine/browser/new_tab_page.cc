@@ -1,6 +1,7 @@
 #include "velocity/browser/new_tab_page.h"
 
 #include <algorithm>
+#include <array>
 
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -9,6 +10,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/url_constants.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/page_transition_types.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/browser/velocity_prefs.h"
@@ -49,6 +51,16 @@ std::string HostTitle(const GURL& url) {
   return std::string(host);
 }
 
+// Same as the page's own `body { background }` (new_tab_resources.h).
+constexpr SkColor kNewTabBackgroundColor = SkColorSetRGB(0x14, 0x15, 0x1a);
+// A tab showing the new tab page: the page's background color, used until
+// the page has drawn.
+const char kNewTabBackgroundKey[] = "velocity_new_tab_background";
+struct NewTabBackground : base::SupportsUserData::Data {
+  explicit NewTabBackground(SkColor c) : color(c) {}
+  SkColor color;
+};
+
 }  // namespace
 
 bool IsNewTabPageURL(const GURL& url) {
@@ -61,10 +73,101 @@ void OpenNewTabPage(content::WebContents* contents) {
   auto* ctx =
       static_cast<VelocityBrowserContext*>(contents->GetBrowserContext());
   if (ctx->prefs()->GetString(prefs::kNewTabPage) != "velocity") return;
+  // Until the page's first frame the tab shows a plain color (white by
+  // default): a flash on every new tab. Use the color of the page's own
+  // background instead (undone when the tab goes to a website, see
+  // ResetNewTabBackground; the window's page view reads it too).
+  const SkColor color =
+      NtpBaseColor(ctx->prefs()->GetString(prefs::kNtpBackground));
+  contents->SetPageBaseBackgroundColor(color);
+  contents->SetUserData(kNewTabBackgroundKey,
+                        std::make_unique<NewTabBackground>(color));
   content::NavigationController::LoadURLParams params(
       VelocityPageURL(kNewTabHost));
   params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
   contents->GetController().LoadURLWithParams(params);
+}
+
+std::optional<SkColor> NewTabBackgroundColor(
+    content::WebContents* contents) {
+  auto* data = static_cast<NewTabBackground*>(
+      contents->GetUserData(kNewTabBackgroundKey));
+  return data ? std::optional<SkColor>(data->color) : std::nullopt;
+}
+
+void ResetNewTabBackground(content::WebContents* contents) {
+  if (!contents->GetUserData(kNewTabBackgroundKey)) return;
+  const GURL& url = contents->GetLastCommittedURL();
+  if (url.is_empty() || IsNewTabPageURL(url)) return;
+  // Websites without a background of their own get the usual white.
+  contents->SetPageBaseBackgroundColor(std::nullopt);
+  contents->RemoveUserData(kNewTabBackgroundKey);
+}
+
+namespace {
+// Same values and order as COLORS / GRADIENTS in new_tab_resources.h
+// (a unit test checks they match).
+constexpr std::array<const char*, kNtpColorCount> kColorCss = {
+    "#1d2027", "#121a2e", "#12241b", "#23162b",
+    "#2a1519", "#0d2630", "#2a221c", "#26303b"};
+constexpr std::array<const char*, kNtpGradientCount> kGradientCss = {
+    "linear-gradient(135deg, #0f2027, #203a43, #2c5364)",
+    "linear-gradient(135deg, #1f1c2c, #4a4466)",
+    "linear-gradient(135deg, #200122, #6f0000)",
+    "linear-gradient(135deg, #0b0221, #3a0f6b, #7b1f7a)",
+    "linear-gradient(135deg, #0b2a22, #155244)",
+    "linear-gradient(135deg, #1c1e22, #3d4148)"};
+}  // namespace
+
+std::string_view NtpBackgroundCss(std::string_view id) {
+  int n = -1;
+  if (IndexedId(id, "color:", kNtpColorCount)) {
+    base::StringToInt(id.substr(6), &n);
+    return kColorCss.at(n);
+  }
+  if (IndexedId(id, "gradient:", kNtpGradientCount)) {
+    base::StringToInt(id.substr(9), &n);
+    return kGradientCss.at(n);
+  }
+  return {};
+}
+
+std::string NtpInitialCss(std::string_view background,
+                          bool has_image,
+                          int image_version,
+                          int dim) {
+  if (background == "image" && has_image) {
+    return "#bg{background-image:url(\"background.png?v=" +
+           base::NumberToString(image_version) +
+           "\");background-size:cover;background-position:center}"
+           "#dim-overlay{opacity:" +
+           base::NumberToString(std::clamp(dim, 0, 100) / 100.0) + "}";
+  }
+  const std::string_view css = NtpBackgroundCss(background);
+  if (css.empty()) return std::string();  // default: new_tab.css has it
+  return "#bg{background:" + std::string(css) + "}";
+}
+
+SkColor NtpBaseColor(std::string_view background) {
+  // The average of the #rrggbb stops: what a solid fill closest to the
+  // page looks like. Default and image backgrounds are drawn over the
+  // page's own dark base.
+  const std::string_view css = NtpBackgroundCss(background);
+  int r = 0, g = 0, b = 0, n = 0;
+  for (size_t i = css.find('#'); i != std::string_view::npos;
+       i = css.find('#', i + 1)) {
+    uint32_t rgb = 0;
+    if (i + 7 > css.size() ||
+        !base::HexStringToUInt(css.substr(i + 1, 6), &rgb)) {
+      continue;
+    }
+    r += (rgb >> 16) & 0xff;
+    g += (rgb >> 8) & 0xff;
+    b += rgb & 0xff;
+    ++n;
+  }
+  if (!n) return kNewTabBackgroundColor;
+  return SkColorSetRGB(r / n, g / n, b / n);
 }
 
 bool IsValidNtpBackground(std::string_view id) {

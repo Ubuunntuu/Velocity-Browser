@@ -71,7 +71,7 @@ If the user strongly prefers Qt for the main window, the only viable route is (b
 
 - **C++** (`engine/`): everything inside the browser process and renderer.
 - **Rust** (`services/`): filter-list compiler/validator (adblock rules → compact binary set), config validation, resource-sampling daemon. Linked into C++ via Chromium's in-tree Rust support (`rust_static_library` + cxx) or run as a separate process.
-- **Qt/QML** (`center/`): companion app, CMake build.
+- **Qt/QML** (`center/`, not started): companion app, CMake build.
 - **SQLite**: Chromium's `//sql` wrapper for bookmarks/history/settings, inside the profile dir.
 
 ## 6. Chrome-layer features NOT provided by //content
@@ -96,7 +96,6 @@ These live in `//chrome` and must be reimplemented or carefully reused from `//c
 ```
 engine/        GN sources, symlinked to chromium/src/velocity
 services/      Rust crates
-center/        Qt 6 companion app (CMake)
 scripts/       bootstrap, fetch, build, update helpers
 docs/ + *.md   documentation
 ```

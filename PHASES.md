@@ -15,9 +15,9 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | 0 | Architecture & feasibility | ✅ Complete |
 | 1 | Chromium foundation | ✅ Complete |
 | 2 | Browser functionality | ✅ Complete: built, tested and confirmed by hand |
-| 3 | Performance | ✅ All spec items built and tested; startup fix 🟡 |
-| 4 | Privacy | ✅ All spec items built and tested; newest parts 🟡 (your try) |
-| 5 | Security | 🟡 Mostly built (extension auditing ⬜) |
+| 3 | Performance | ✅ Complete: built, tested and confirmed by hand |
+| 4 | Privacy | ✅ Complete: built, tested and confirmed by hand |
+| 5 | Security | 🟡 Mostly built (extension auditing 🟡 awaiting your test) |
 | 6 | Gaming | ⬜ Not started |
 | 7 | Polish | ⬜ Not started |
 | 8 | Release preparation | ⬜ Not started |
@@ -70,7 +70,7 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | New tab page | ✅ | Clock, search, shortcut tiles, custom backgrounds (colors, gradients, your own image). Makes no network requests |
 | Crashed-tab page | ✅ | "This page crashed" + Reload instead of a frozen picture |
 
-## Phase 3: Performance ✅ (mostly)
+## Phase 3: Performance ✅
 
 | Spec item | Status | What it does |
 |---|---|---|
@@ -81,9 +81,9 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | GPU diagnostics | ✅ | velocity://gpu: your GPU, driver, what's hardware-accelerated, video codecs, problems in plain language |
 | Benchmarking | ✅ | `scripts/bench.sh`, release vs developer builds, JetStream and Speedometer against stock Chromium (`PERFORMANCE.md`). Release build: first paint 274 ms, 84 MB |
 | Startup tracing | ✅ | `--trace-startup` writes a trace you can open in Perfetto (how-to in `PERFORMANCE.md`) |
-| Startup optimization | 🟡 | Profiled: release start is ~560 ms, almost all of it Chromium's GPU process and first frame; VELOCITY's own work isn't on the critical path. Fixed: the first page waited on the desktop keyring (now fetched in parallel at start) |
+| Startup optimization | ✅ | Profiled: release start is ~560 ms, almost all of it Chromium's GPU process and first frame; VELOCITY's own work isn't on the critical path. Fixed: the first page waited on the desktop keyring (now fetched in parallel at start) |
 
-## Phase 4: Privacy ✅ (mostly)
+## Phase 4: Privacy ✅
 
 | Spec item | Status | What it does |
 |---|---|---|
@@ -95,10 +95,10 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | Ad stand-ins (`$redirect`) | ✅ | Blocked ad scripts and pixels are swapped for harmless fakes, so sites that wait for their ad code don't break or detect the blocker. The ad server is never contacted |
 | Procedural ad hiding | ✅ | Hides ads that are only recognizable by their text, e.g. posts labelled "Sponsored" (`:has-text`, `:upward`, `:remove`, …) |
 | Cookie management | ✅ | Third-party cookies blocked by default; velocity://site-data lists and removes each site's data. Cookies are saved **encrypted** (keyring) so you stay logged in |
-| Automatic data cleanup | 🟡 | Clear history, cookies, cache or downloads when VELOCITY closes (finished at the next start after a crash); keep history 1 day to 90 days |
-| Privacy levels | 🟡 | Standard / Strict / Maximum / Custom, each stating what it changes and what may break. No "total anonymity" claims |
+| Automatic data cleanup | ✅ | Clear history, cookies, cache or downloads when VELOCITY closes (finished at the next start after a crash); keep history 1 day to 90 days |
+| Privacy levels | ✅ | Standard / Strict / Maximum / Custom, each stating what it changes and what may break. No "total anonymity" claims |
 | DNS-over-HTTPS | ✅ | Encrypted DNS: On (falls back for local names and Wi-Fi login pages), Strict, Off. Choice of Quad9, Cloudflare, Mullvad, Google |
-| HTTPS-only mode | ✅ | Upgrades http to https; warns before an insecure site (localhost and home-network names exempt). A site whose https port never answers now shows the warning after 3 s instead of hanging (🟡, automated test) |
+| HTTPS-only mode | ✅ | Upgrades http to https; warns before an insecure site (localhost and home-network names exempt). A site whose https port never answers now shows the warning after 3 s instead of hanging (automated test) |
 | Fingerprinting defenses | ✅ | Per-site random noise on canvas, WebGL and audio readouts; generic GPU name; WebRTC can't reveal your other IPs (e.g. behind a VPN); client hints like stock Chrome without your kernel version. Fonts and screen size aren't covered yet |
 | Private profiles | ✅ | Private windows: in memory only; a leak test found nothing on disk |
 | Permission management | ✅ | Real prompts for camera, mic, location, clipboard, sensors, MIDI and notifications (everything else denied). Per-site settings; recording dot on the tab |
@@ -116,7 +116,8 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | CT list updates | 🟡 | The list of logs is updated daily from Google's **signed** list (the same one Chrome uses); signature checked against a key built into VELOCITY; never rolled back |
 | Security tests | ✅ | `scripts/e2e/run.sh security`: sandbox, site isolation, no file:// or chrome:// access from pages, no privileged APIs, certificate refusal, private profile files, refused switches |
 | Threat model documentation | ✅ | `THREAT_MODEL.md`: who we defend against, trust boundaries, every VELOCITY interface audited, filter-list supply chain |
-| Extension auditing | ⬜ | VELOCITY has no extension support yet, so there's nothing to audit |
+| Extension support (foundation) | ✅ | Extensions you load from a folder run: their scripts on web pages, their background worker, their storage and messaging. Never on VELOCITY's own pages or in private windows. Managed on velocity://extensions since stage 2 |
+| Extension auditing | ✅ | velocity://extensions: see what each extension can read and change, in plain words, before it runs. New extensions stay off until you approve them, and an update that wants more is turned off until you approve again. Add one from a folder or a signed .crx file (tampered files are refused). Every install, approval, removal and refusal is in the security center. Try it: steps in ROADMAP.md, Phase 5 |
 
 ## Phase 6: Gaming ⬜
 
@@ -188,10 +189,12 @@ display backend, the security center, ad stand-ins and "Sponsored" hiding,
 the new tab page, learned trackers, fingerprint randomization, and Google
 sign-in.
 
-Phase 2 confirmed complete on 2026-12-15 (visited links, search
-suggestions, download prompt, crashed-tab page included).
+Phases 2, 3 and 4 confirmed complete by you on 2026-12-15 (visited links,
+search suggestions, download prompt, crashed-tab page, startup keyring fix,
+privacy levels and clean-up on close included).
 
-Still to try:
-1. **Privacy levels and clean-up on close:** Settings › Privacy & security ›
-   Maximum, sign in somewhere, close and reopen VELOCITY: signed out,
-   history empty. Set Standard again after
+Still to try (Phase 5): Certificate Transparency and its daily list
+updates. Open velocity://security: "Certificate Transparency" should say
+enforced, with a log list dated within the last day. (A refused,
+unlogged certificate can't be shown by hand: no public test site with one
+exists any more.)

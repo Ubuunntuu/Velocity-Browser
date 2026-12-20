@@ -12,11 +12,22 @@
 #include "velocity/renderer/fingerprint_agent.h"
 #include "velocity/renderer/scriptlet_agent.h"
 #include "velocity/renderer/tracker_filter_agent.h"
+#include "extensions/renderer/dispatcher.h"
+#include "extensions/renderer/extensions_renderer_client.h"
+#include "velocity/extensions/common/velocity_extensions_client.h"
+#include "velocity/extensions/renderer/velocity_extensions_renderer_client.h"
 
 namespace velocity {
 
+namespace {
+extensions::ExtensionsRendererClient* Extensions() {
+  return extensions::ExtensionsRendererClient::Get();
+}
+}  // namespace
+
 void VelocityContentRendererClient::RenderThreadStarted() {
   InitFingerprintProtection();
+  Extensions()->RenderThreadStarted();
 }
 
 void VelocityContentRendererClient::RenderFrameCreated(
@@ -25,6 +36,85 @@ void VelocityContentRendererClient::RenderFrameCreated(
   AttachFingerprintAgent(render_frame);
   AttachCosmeticFilterAgent(render_frame);
   AttachScriptletAgent(render_frame);
+  VelocityExtensionsRendererClient::OnRenderFrameCreated(render_frame);
+}
+
+void VelocityContentRendererClient::WebViewCreated(
+    blink::WebView* web_view,
+    bool,
+    const url::Origin* outermost_origin) {
+  Extensions()->WebViewCreated(web_view, outermost_origin);
+}
+
+void VelocityContentRendererClient::RunScriptsAtDocumentStart(
+    content::RenderFrame* render_frame) {
+  Extensions()->RunScriptsAtDocumentStart(render_frame);
+}
+
+void VelocityContentRendererClient::RunScriptsAtDocumentEnd(
+    content::RenderFrame* render_frame) {
+  Extensions()->RunScriptsAtDocumentEnd(render_frame);
+}
+
+void VelocityContentRendererClient::RunScriptsAtDocumentIdle(
+    content::RenderFrame* render_frame) {
+  Extensions()->RunScriptsAtDocumentIdle(render_frame);
+}
+
+void VelocityContentRendererClient::
+    DidInitializeServiceWorkerContextOnWorkerThread(
+        blink::WebServiceWorkerContextProxy* context_proxy,
+        const GURL& service_worker_scope,
+        const GURL& script_url) {
+  Extensions()->dispatcher()->DidInitializeServiceWorkerContextOnWorkerThread(
+      context_proxy, service_worker_scope, script_url);
+}
+
+void VelocityContentRendererClient::WillEvaluateServiceWorkerOnWorkerThread(
+    blink::WebServiceWorkerContextProxy* context_proxy,
+    v8::Local<v8::Context> v8_context,
+    int64_t service_worker_version_id,
+    const GURL& service_worker_scope,
+    const GURL& script_url,
+    const blink::ServiceWorkerToken& service_worker_token) {
+  Extensions()->dispatcher()->WillEvaluateServiceWorkerOnWorkerThread(
+      context_proxy, v8_context, service_worker_version_id,
+      service_worker_scope, script_url, service_worker_token);
+}
+
+void VelocityContentRendererClient::DidStartServiceWorkerContextOnWorkerThread(
+    int64_t service_worker_version_id,
+    const GURL& service_worker_scope,
+    const GURL& script_url,
+    const blink::ServiceWorkerToken& service_worker_token) {
+  Extensions()->dispatcher()->DidStartServiceWorkerContextOnWorkerThread(
+      service_worker_version_id, service_worker_scope, script_url,
+      service_worker_token);
+}
+
+void VelocityContentRendererClient::
+    WillDestroyServiceWorkerContextOnWorkerThread(
+        v8::Local<v8::Context> context,
+        int64_t service_worker_version_id,
+        const GURL& service_worker_scope,
+        const GURL& script_url,
+        const blink::ServiceWorkerToken& service_worker_token) {
+  Extensions()->dispatcher()->WillDestroyServiceWorkerContextOnWorkerThread(
+      context, service_worker_version_id, service_worker_scope, script_url,
+      service_worker_token);
+}
+
+bool VelocityContentRendererClient::ShouldNotifyServiceWorkerOnWebSocketActivity(
+    v8::Local<v8::Context> context) {
+  return extensions::Dispatcher::ShouldNotifyServiceWorkerOnWebSocketActivity(
+      context);
+}
+
+blink::WebFrame* VelocityContentRendererClient::FindFrame(
+    blink::WebLocalFrame* relative_to_frame,
+    const std::string& name) {
+  return extensions::ExtensionsRendererClient::FindFrame(relative_to_frame,
+                                                         name);
 }
 
 void VelocityContentRendererClient::DidInitializeWorkerContextOnWorkerThread(
@@ -33,7 +123,10 @@ void VelocityContentRendererClient::DidInitializeWorkerContextOnWorkerThread(
 }
 
 VelocityContentRendererClient::VelocityContentRendererClient()
-    : visited_links_(std::make_unique<visitedlink::VisitedLinkReader>()) {}
+    : visited_links_(std::make_unique<visitedlink::VisitedLinkReader>()) {
+  VelocityExtensionsClient::Install();
+  VelocityExtensionsRendererClient::Create();
+}
 
 VelocityContentRendererClient::~VelocityContentRendererClient() = default;
 
@@ -87,6 +180,11 @@ void VelocityContentRendererClient::WillSendRequest(
   // Fresh loads only (a server redirect is re-checked by the throttle).
   // Redirect rules never cover frames (see BuildAdIndex), so stand-ins
   // only replace ad scripts, pixels, XHRs and the like.
+  // Extension resources: only web_accessible_resources may load in pages.
+  Extensions()->WillSendRequest(frame, transition_type, upstream_url,
+                                target_url, site_for_cookies,
+                                initiator_origin, new_url);
+  if (!new_url->is_empty()) return;
   if (!upstream_url.IsEmpty()) return;
   MaybeRedirectAdRequest(target_url, site_for_cookies, initiator_origin,
                          new_url);

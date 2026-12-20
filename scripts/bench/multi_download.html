@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Download prompt test</title>
+<body>
+<h1>Download prompt test</h1>
+<p>On load this page starts three small text downloads by itself.
+VELOCITY should let the first through, then ask
+"download multiple files?" for the rest.</p>
+<p><a href="#" id="again">Start three more</a> (a click counts as you
+asking, so these may go through without a prompt).</p>
+<p><a href="one.txt" target="_blank" download>Download in a new tab</a>
+(should leave no blank tab behind).</p>
+<script>
+  function fire(n) {
+    for (let i = 1; i <= n; i++) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(
+          new Blob(['VELOCITY download test ' + i + '\n'], {type: 'text/plain'}));
+      a.download = 'velocity-test-' + Date.now() + '-' + i + '.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+  }
+  window.addEventListener('load', () => fire(3));
+  document.getElementById('again').addEventListener('click', (e) => {
+    e.preventDefault();
+    fire(3);
+  });
+</script>
+</body>

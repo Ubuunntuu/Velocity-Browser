@@ -49,6 +49,18 @@ std::string_view SecurityEventName(SecurityEvent event) {
       return "download_held";
     case SecurityEvent::kDownloadKept:
       return "download_kept";
+    case SecurityEvent::kExtensionInstalled:
+      return "extension_installed";
+    case SecurityEvent::kExtensionInstallRefused:
+      return "extension_install_refused";
+    case SecurityEvent::kExtensionApproved:
+      return "extension_approved";
+    case SecurityEvent::kExtensionTurnedOff:
+      return "extension_turned_off";
+    case SecurityEvent::kExtensionRemoved:
+      return "extension_removed";
+    case SecurityEvent::kExtensionNeedsApproval:
+      return "extension_needs_approval";
   }
   return "unknown";
 }

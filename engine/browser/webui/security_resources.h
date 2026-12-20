@@ -134,6 +134,12 @@ const EVENTS = {
   https_bypassed: () => ['You continued to an insecure (http) site', false],
   download_held: (e) => ['Held a download (' + (e.detail || 'dangerous') + ')', true],
   download_kept: () => ['You kept a dangerous download', true],
+  extension_installed: (e) => ['Extension added' + (e.detail ? ' (' + e.detail + ')' : '') + ': off until you approve it', false],
+  extension_install_refused: (e) => ['Refused to install an extension' + (e.detail ? ' (' + e.detail + ')' : ''), true],
+  extension_approved: (e) => ['You turned on an extension' + (e.detail ? ' (access: ' + e.detail + ')' : ''), false],
+  extension_turned_off: () => ['You turned off an extension', false],
+  extension_removed: () => ['Extension removed', false],
+  extension_needs_approval: (e) => ['An extension asks for more access and was turned off' + (e.detail ? ' (' + e.detail + ')' : ''), true],
 };
 
 function render(s) {

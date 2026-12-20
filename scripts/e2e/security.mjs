@@ -119,6 +119,13 @@ try {
     return 'frame is an out-of-process target; its document is unreachable';
   });
 
+  await check('Websites\' console messages stay out of VELOCITY\'s log', async () => {
+    await tab.eval(`console.log('VELOCITY-CONSOLE-PROBE'); console.error('VELOCITY-CONSOLE-PROBE')`);
+    await sleep(800);
+    expect(!log.includes('VELOCITY-CONSOLE-PROBE'), 'page console message written to the log');
+    return 'console.log/error from a page not in the browser log';
+  });
+
   await check('Web pages can\'t read local files', async () => {
     const r = await tab.eval(`fetch('file:///etc/passwd').then(() => 'read', (e) => 'refused')`);
     expect(r === 'refused', `fetch file:// ${r}`);

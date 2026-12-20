@@ -5,16 +5,14 @@ Chromium **Content API** browser for Linux (Nobara/KDE/Wayland). Full spec: `pro
 ## Layout
 - `engine/` → C++ embedder, symlinked into Chromium as `~/chromium/src/velocity` (GN target `//velocity:velocity`, tests `//velocity:velocity_unittests`)
   - `app/` main + ContentMainDelegate · `common/` ContentClient, security_flags · `browser/` BrowserContext, ContentBrowserClient, MainParts, VelocityWindow (Views)
-- `center/` Qt 6 apps (CMake). `fetch-monitor/` = download monitor
 - `services/` Rust crates (none yet)
-- `scripts/` bootstrap_chromium.sh, build.sh, fetch_progress.sh
+- `scripts/` bootstrap_chromium.sh, build.sh
 - `CHROMIUM_VERSION` pinned stable tag · `engine/args.gn` GN args
 
 ## Commands
 - Build: `scripts/build.sh` (autoninja in `~/chromium/src/out/Velocity`); run long builds in background, grep logs for `error:` — never dump full logs
 - Run: `~/chromium/src/out/Velocity/velocity <url>`
 - Tests: `~/chromium/src/out/Velocity/velocity_unittests`
-- Qt apps: `cmake -S center/<app> -B center/<app>/build -G Ninja && cmake --build center/<app>/build`
 
 ## Decisions (don't re-litigate)
 - Main window = Chromium **Views**, not Qt (Qt can't host Chromium surfaces on Wayland without per-frame copies). Dashboards = WebUI. Qt = separate companion app.

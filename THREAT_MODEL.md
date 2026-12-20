@@ -27,6 +27,7 @@ is added. Automated checks: `scripts/e2e/run.sh security` and `threats`
 | Network attacker | Read/modify unencrypted traffic, present bad certificates | HTTPS-only by default, certificate validation (never bypassable), Certificate Transparency (mis-issued certificates must be public), DNS-over-HTTPS (Strict mode available), list downloads over HTTPS |
 | Compromised filter-list host | Serve a malicious EasyList / uBlock / threat list | Lists are data, never code: see "Filter lists" below |
 | Phishing / malware site | Look legitimate, serve malware | Dangerous-site warnings and download holds (public lists, local matching) |
+| Malicious or compromised extension (the user installed it, or an update turned bad) | Everything its granted permissions allow: read/change pages it has host access to, see its own storage, use the `//extensions` APIs | Runs nothing until the user approves its access on velocity://extensions (and again if an update asks for more); `.crx` signatures checked; runs in its own sandboxed, site-isolated process; host access only where approved; no file:// access; never on `velocity://` pages, other extensions' pages or in private windows; no camera/mic; loosening switches refused (below) |
 | Local user without our privileges | Read files under $HOME | Profile directories are 0700, sensitive files 0600 (checked by the security suite) |
 
 Out of scope: an attacker who already runs code as the user (they can read
@@ -108,6 +109,77 @@ warning.
   only in developer builds: it's compiled out of official/release builds
   (`VELOCITY_TEST_AUTOMATION`).
 
+### Extensions (stages 1–2: unpacked and signed extensions, approval)
+
+Design and file map: `docs/EXTENSIONS.md`. New attack surface and how it's
+bounded:
+
+- **Extension code** runs in its own renderer process per extension
+  (process-per-site for `chrome-extension://` origins), under the same
+  sandbox and Site Isolation as web pages. A process only gets extension
+  APIs if the browser's ProcessMap says it hosts that extension
+  (`SiteInstanceGotProcessAndSite`; sandboxed extension pages and guests
+  are excluded), and every API call is checked against that map browser-side
+  by `//extensions`.
+- **Content scripts** run in isolated worlds (ids above content's own; our
+  page-world agents use world 0), so page scripts can't see their
+  variables or their `chrome.*` APIs. They inject only where the extension
+  has host access.
+- **Internal pages:** `velocity://` URLs are never scriptable
+  (`VelocityExtensionsClient::IsScriptableURL`, plus the scheme isn't one
+  extension match patterns accept); no extension gets `chrome://` access
+  or the scripting allowlist. Switches that would loosen this are refused:
+  `--extensions-on-chrome-urls`, `--extensions-on-extension-urls`,
+  `--allowlisted-extension-id`, `--disable-extensions-file-access-check`.
+- **Pages reaching extensions:** a web page can load an extension's file
+  only if the extension lists it in `web_accessible_resources` (enforced in
+  the browser's `chrome-extension://` loader and the renderer).
+- **Private profiles:** extensions are disabled for them and the two are
+  never treated as the same context, so no event, content script or
+  storage crosses into a private window.
+- **Devices and the computer:** camera/microphone requests from extension
+  pages are refused; native messaging (extensions talking to programs on
+  the computer) is refused; extension pages can't open tabs yet.
+- **Chrome Web Store:** `chromewebstore.google.com` pages get the store's
+  private API from `//extensions`; every `webstorePrivate.*` function is
+  replaced with one that answers "not supported", so the store can't start
+  installs (stage 4 decides how store installs work). The list must be
+  re-checked against `webstore_private_api.h` on Chromium updates.
+- **Adding:** only on velocity://extensions (a folder picker or a `.crx`
+  file picker; the page is a `velocity://` page, so no extension can script
+  it or click its buttons) or, in developer builds,
+  `--velocity-test-load-extension` / `--velocity-test-pick-file`, which
+  (like the automation port) only work for throwaway test profiles and
+  aren't compiled into release builds. There is no `--load-extension`.
+- **Deny-by-default:** an added extension runs nothing (no worker, no
+  content scripts, no pages) until the user approves it on
+  velocity://extensions, after reading its access in plain language. The
+  approval (API permissions + site patterns) is stored per extension; any
+  later version, reload or startup that asks for more than was approved is
+  turned off again until the user approves the new access (also for
+  unpacked folders edited on disk). `chrome.permissions.request()` is
+  always answered "no" until an in-page prompt exists: every permission
+  produces a message, so `//extensions` can't skip the prompt, and the
+  prompt VELOCITY supplies declines.
+- **Signed packages:** `.crx` files must be valid CRX3 with a signature
+  matching their contents (`//components/crx_file`, checked before
+  anything else, then again by `CrxInstaller`); they're unzipped in a
+  sandboxed utility process (unzip service). The extension id is derived
+  from the signing key, so nobody else can ship an "update" to it. Refusals
+  are logged with the reason. Not checked: who signed it (any key is
+  accepted; there's no store or developer identity), and installed files
+  aren't re-verified later (no Web Store content hashes).
+- **Local files:** no extension gets `file://` access (Chromium gives it
+  to unpacked extensions by default; VELOCITY turns it off and has no
+  switch to turn it on).
+- **Audit:** installs (folder / signed package), refusals, approvals (with
+  the access approved), turn-offs, removals and "asks for more access"
+  are in the security log (velocity://security), name + short detail only.
+- **Removal** deletes what the extension stored (`chrome.storage` and its
+  origin's web storage).
+- **Not yet:** an extension updater, per-site access controls ("only on
+  click"), an "allow in private windows" switch.
+
 ### Data from the network service and pages that the browser acts on
 
 - **Learned trackers** (`TrackerLearnerTabHelper`): cookie-access reports
@@ -157,7 +229,10 @@ as with Chrome's own component updates.
 - No Google Safe Browsing (needs an API key and sends URL hashes to Google);
   public lists cover less and lag new phishing pages by hours.
 - URLhaus is used at host level only (the URL-level list is too large).
-- No extension system yet, so no extension permission auditing.
+- Extensions: any `.crx` signing key is accepted (there's no store or
+  publisher identity yet, stage 4), and installed files aren't re-checked
+  later. Optional permissions can't be granted (no in-page prompt). Most
+  Chrome-layer APIs (tabs, windows, toolbar button) don't exist yet.
 - Certificate errors are always refused; they're logged (host and error
   name only) in the security center along with the other events.
 - Certificate Transparency: the log list is refreshed daily from Google;

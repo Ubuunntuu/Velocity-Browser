@@ -5,6 +5,7 @@
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "content/public/browser/browser_context.h"
 
 class CookieEncryptionProviderImpl;
@@ -103,6 +104,9 @@ class VelocityBrowserContext : public content::BrowserContext {
   // Cancels downloads still waiting for Keep/Discard and deletes their
   // partial files (quitting counts as Discard).
   void DiscardUndecidedDangerousDownloads();
+  // Creates this profile's KeyedServices (the extension system among them)
+  // once its settings are loaded.
+  void StartKeyedServices();
 
   base::FilePath path_;
   bool off_the_record_;
@@ -118,6 +122,8 @@ class VelocityBrowserContext : public content::BrowserContext {
   std::unique_ptr<VelocityNotificationService> notification_service_;
   std::unique_ptr<CookieEncryptionProviderImpl> cookie_encryption_;
   bool destroying_ = false;
+  bool services_started_ = false;
+  base::WeakPtrFactory<VelocityBrowserContext> weak_factory_{this};
 };
 
 }  // namespace velocity

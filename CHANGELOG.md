@@ -248,3 +248,30 @@
   (`scripts/e2e/compare_browsers.mjs`).
 - Fixed: visiting a page that answers 404 crashed the browser (history
   visits to error pages must be recorded hidden).
+- Fixed: closing the window after typing in the address bar crashed
+  (the suggestion popup outlived the window it pointed at).
+- Websites' console messages no longer flood the terminal log (VELOCITY's
+  own pages still log; DevTools still shows everything).
+- Removed the Qt fetch/build monitor app (`center/fetch-monitor`) and
+  `scripts/fetch_progress.sh`: only needed during the first Chromium download.
+- Extensions, stage 1: Chromium's `//extensions` layer embedded (see
+  `docs/EXTENSIONS.md`). Unpacked MV3 extensions with content scripts,
+  background service workers, `chrome.storage` and `chrome.runtime`
+  messaging; never on `velocity://` pages or in private windows; native
+  messaging, camera/mic and the Web Store's private API refused; switches
+  that loosen extension rules refused. Developer-build test switch
+  `--velocity-test-load-extension` (throwaway profiles only), e2e suite
+  `extensions`, demo extension in `scripts/manual/demo_extension`.
+- e2e helper `cdp.mjs`: pending calls fail when the browser exits, instead
+  of hanging the suite.
+- Extensions, stage 2: velocity://extensions lists extensions with what
+  each can do in plain language; approve and turn on, turn off, reload,
+  remove; add from a folder (no developer mode) or a signed `.crx`
+  (verified with `//components/crx_file`, unpacked in a sandboxed utility
+  process). Deny-by-default: new extensions, and updates asking for more,
+  stay off until approved. Installs, refusals, approvals, turn-offs and
+  removals in the security log. Fixed: unpacked extensions no longer get
+  `file://` access; `chrome.permissions.request()` can no longer grant
+  permissions without a prompt. `scripts/manual/pack_crx.mjs` makes signed
+  test packages.
+- Fixed: new tabs flashed before the new tab page drew (the previous page now stays on screen until the new one has drawn).

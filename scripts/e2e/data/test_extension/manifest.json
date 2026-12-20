@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "VELOCITY e2e test extension",
+  "version": "1.0",
+  "description": "Exercises content scripts, the service worker, chrome.storage and chrome.runtime messaging.",
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "public.txt"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

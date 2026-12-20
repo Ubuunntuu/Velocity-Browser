@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "url/gurl.h"
 
 namespace content {
@@ -40,8 +41,36 @@ bool IsNewTabPageURL(const GURL& url);
 // new tabs.
 void OpenNewTabPage(content::WebContents* contents);
 
+// The color a tab showing the new tab page has until the page draws, or
+// nullopt for any other tab.
+std::optional<SkColor> NewTabBackgroundColor(content::WebContents* contents);
+
+// A solid color close to a saved background ("gradient:5" -> the average
+// of its colors); the page's dark base for "default", "image" or unknown.
+SkColor NtpBaseColor(std::string_view background);
+
+// Undoes the new tab page's dark page background once `contents` has gone
+// to a website. Cheap; call on every URL change.
+void ResetNewTabBackground(content::WebContents* contents);
+
 // "default", "color:<0..7>", "gradient:<0..5>" or "image".
 bool IsValidNtpBackground(std::string_view id);
+
+// The CSS value of a built-in background ("color:3", "gradient:5"), the
+// same as the page script's palette; empty for "default", "image" or an
+// unknown id.
+std::string_view NtpBackgroundCss(std::string_view id);
+
+// velocity://newtab/state.css: the saved background (and image dim) so the
+// page's first frame already looks like it will once its script has
+// loaded the settings. Without it every new tab drew the default
+// background, then switched to yours: a flash. `image_version` busts the
+// image cache like the page script does; ignored unless `background` is
+// "image" and `has_image`.
+std::string NtpInitialCss(std::string_view background,
+                          bool has_image,
+                          int image_version,
+                          int dim);
 
 // "png", "jpg", "webp" or "gif" from the file's first bytes; "" for
 // anything else (the extension or claimed type is never trusted).

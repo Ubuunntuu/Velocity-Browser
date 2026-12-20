@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "VELOCITY demo extension",
+  "version": "1.0",
+  "description": "Shows a small badge on each page with a visit count kept by its service worker (for trying extension support by hand).",
+  "permissions": ["storage"],
+  "background": {"service_worker": "sw.js"},
+  "content_scripts": [{
+    "matches": ["https://*/*", "http://*/*"],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }]
+}

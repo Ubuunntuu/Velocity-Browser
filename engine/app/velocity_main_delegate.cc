@@ -9,9 +9,11 @@
 #include "ui/base/resource/resource_bundle.h"
 #include "velocity/browser/velocity_content_browser_client.h"
 #include "velocity/renderer/velocity_content_renderer_client.h"
+#include "velocity/utility/velocity_content_utility_client.h"
 #include "velocity/common/display_platform.h"
 #include "velocity/common/security_flags.h"
 #include "velocity/common/velocity_content_client.h"
+#include "velocity/extensions/common/velocity_extensions_client.h"
 
 namespace velocity {
 
@@ -65,6 +67,7 @@ content::ContentClient* VelocityMainDelegate::CreateContentClient() {
 
 content::ContentBrowserClient*
 VelocityMainDelegate::CreateContentBrowserClient() {
+  VelocityExtensionsClient::Install();
   browser_client_ = std::make_unique<VelocityContentBrowserClient>();
   return browser_client_.get();
 }
@@ -73,6 +76,12 @@ content::ContentRendererClient*
 VelocityMainDelegate::CreateContentRendererClient() {
   renderer_client_ = std::make_unique<VelocityContentRendererClient>();
   return renderer_client_.get();
+}
+
+content::ContentUtilityClient*
+VelocityMainDelegate::CreateContentUtilityClient() {
+  utility_client_ = std::make_unique<VelocityContentUtilityClient>();
+  return utility_client_.get();
 }
 
 }  // namespace velocity

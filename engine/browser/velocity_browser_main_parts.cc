@@ -1,5 +1,13 @@
 #include "velocity/browser/velocity_browser_main_parts.h"
 
+#include "extensions/browser/api/extensions_api_client.h"
+#include "extensions/browser/browser_context_keyed_service_factories.h"
+#include "base/logging.h"
+#include "extensions/common/extension.h"
+#include "velocity/extensions/browser/velocity_extension_system.h"
+#include "velocity/extensions/browser/velocity_extensions_api_client.h"
+#include "velocity/extensions/browser/velocity_extensions_browser_client.h"
+
 #include "base/functional/callback_helpers.h"
 
 #include "base/base_paths.h"
@@ -47,6 +55,7 @@
 #include "velocity/browser/webui/gpu_ui.h"
 #include "velocity/browser/webui/not_secure_ui.h"
 #include "velocity/browser/webui/new_tab_ui.h"
+#include "velocity/browser/webui/extensions_ui.h"
 #include "velocity/browser/webui/site_data_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
@@ -107,6 +116,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<SiteDataUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<ExtensionsUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<NewTabUIConfig>());
   base::FilePath home;
   base::PathService::Get(base::DIR_HOME, &home);
@@ -150,6 +161,13 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
   // Before any profile: //components/permissions looks it up globally.
   permissions_client_ = std::make_unique<VelocityPermissionsClient>();
   desktop_notifications_ = std::make_unique<DesktopNotifications>();
+  // Extensions: the per-profile services must be registered before the
+  // first profile is built (their settings live in its Preferences).
+  extensions_client_ = std::make_unique<VelocityExtensionsBrowserClient>();
+  extensions::ExtensionsBrowserClient::Set(extensions_client_.get());
+  extensions_api_client_ = std::make_unique<VelocityExtensionsAPIClient>();
+  extensions::EnsureBrowserContextKeyedServiceFactoriesBuilt();
+  VelocityExtensionSystemFactory::GetInstance();
   profiles_ = std::make_unique<ProfileManager>(profile_dir, os_crypt_.get());
   // DNS-over-HTTPS from the start, before the first page's lookups.
   ApplySecureDns(profiles_->local_state());
@@ -186,6 +204,31 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
     return 0;
   }
   profiles_->OpenStartupProfiles(start, only);
+#if defined(VELOCITY_TEST_AUTOMATION)
+  // e2e only: --velocity-test-load-extension=<dir> loads an unpacked
+  // extension into the started profile. Honoured only for throwaway test
+  // profiles (the same rule as the automation port); not compiled into
+  // release builds.
+  base::FilePath test_extension =
+      cl.GetSwitchValuePath("velocity-test-load-extension");
+  if (!test_extension.empty() &&
+      IsTestAutomationRun(profile_dir, home.Append(".config/velocity"))) {
+    if (VelocityBrowserContext* ctx = profiles_->AnyLoadedProfile()) {
+      static_cast<VelocityExtensionSystem*>(
+          extensions::ExtensionSystem::Get(ctx))
+          ->LoadUnpacked(test_extension,
+                         base::BindOnce([](const extensions::Extension* e,
+                                           const std::u16string& error) {
+                           if (e) {
+                             LOG(WARNING) << "test extension loaded: "
+                                          << e->id();
+                           } else {
+                             LOG(ERROR) << "test extension failed: " << error;
+                           }
+                         }));
+    }
+  }
+#endif
   return 0;
 }
 
@@ -224,6 +267,9 @@ void VelocityBrowserMainParts::PostMainMessageLoopRun() {
   threats_.reset();
   trackers_.reset();  // before the profiles its observers point into
   profiles_.reset();  // private profile first, then the regular one
+  extensions_api_client_.reset();
+  extensions::ExtensionsBrowserClient::Set(nullptr);
+  extensions_client_.reset();
   desktop_notifications_.reset();  // after the profiles' notifications closed
   performance_.reset();
   views_delegate_.reset();

@@ -9,7 +9,9 @@ inline constexpr char kNewTabHtml[] = R"HTML(<!doctype html>
 <meta charset="utf-8">
 <title>New Tab</title>
 <link rel="stylesheet" href="new_tab.css">
-<script src="new_tab.js" defer></script>
+<link rel="stylesheet" href="state.css">
+<script src="state.js" blocking="render"></script>
+<script src="new_tab.js" defer blocking="render"></script>
 </head>
 <body>
 <div id="bg" aria-hidden="true"></div>
@@ -100,6 +102,10 @@ inline constexpr char kNewTabHtml[] = R"HTML(<!doctype html>
 )HTML";
 
 inline constexpr char kNewTabCss[] = R"CSS(
+/* Until the script has loaded the settings (render() adds .ready), the
+   page shows only its background (state.css has the saved one), so
+   nothing pops in or changes after the first frame. */
+html:not(.ready) main { visibility: hidden; }
 :root { color-scheme: dark; --accent: #7aa2ff; --panel: #1a1c23;
         --line: #2e3240; --text: #eef0f6; --muted: #a3a8b8; }
 [hidden] { display: none !important; }
@@ -422,6 +428,7 @@ function render(s) {
   $('private-note').hidden = !s.private;
   renderTiles();
   renderPanel();
+  document.documentElement.classList.add('ready');
 }
 
 async function set(key, value) {
@@ -545,10 +552,16 @@ $('search-form').addEventListener('submit', (e) => {
 });
 
 tick();
-send('init').then((s) => {
+// state.js already holds everything, so the first frame is the finished
+// page (both scripts block rendering). 'init' still runs so the browser
+// side knows what's on screen; it returns the same state.
+function start(s) {
   render(s);
   if (location.hash === '#customize') openPanel();
-});
+}
+const initial = window.ntpInitialState;
+if (initial) start(initial);
+send('init').then(initial ? render : start);
 )JS";
 
 }  // namespace velocity

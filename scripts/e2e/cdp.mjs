@@ -25,7 +25,15 @@ export async function connect(userDataDir, timeoutMs = 20000) {
       for (const l of listeners) l(msg);
     }
   };
+  // If the browser dies, fail what's pending instead of hanging the suite.
+  let closed = false;
+  ws.onclose = () => {
+    closed = true;
+    for (const {fail} of waiting.values()) fail(new Error('browser connection closed'));
+    waiting.clear();
+  };
   const send = (method, params = {}, sessionId) => new Promise((ok, fail) => {
+    if (closed) { fail(new Error('browser connection closed')); return; }
     const id = next++;
     waiting.set(id, {ok, fail});
     ws.send(JSON.stringify({id, method, params, sessionId}));

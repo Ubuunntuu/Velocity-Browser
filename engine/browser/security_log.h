@@ -36,6 +36,13 @@ enum class SecurityEvent {
   kHttpsBypassed,          // "Continue to site"
   kDownloadHeld,           // detail: dangerous address / file type
   kDownloadKept,           // "Keep anyway"
+  // Extensions (host = the extension's name):
+  kExtensionInstalled,       // detail: from a folder / signed package
+  kExtensionInstallRefused,  // detail: why (e.g. bad signature)
+  kExtensionApproved,        // turned on; detail: its site access
+  kExtensionTurnedOff,
+  kExtensionRemoved,
+  kExtensionNeedsApproval,   // an update asks for more; detail: what
 };
 
 std::string_view SecurityEventName(SecurityEvent event);

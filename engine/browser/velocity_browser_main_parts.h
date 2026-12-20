@@ -10,7 +10,13 @@ namespace os_crypt_async { class OSCryptAsync; }
 namespace views { class ViewsDelegate; }
 namespace wm { class WMState; }
 
+namespace extensions {
+class ExtensionsAPIClient;
+}
+
 namespace velocity {
+
+class VelocityExtensionsBrowserClient;
 class PerformanceController;
 class CtLogListUpdater;
 class ThreatProtection;
@@ -37,6 +43,10 @@ class VelocityBrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<views::ViewsDelegate> views_delegate_;
   // Declared before the context so it is destroyed after it.
   std::unique_ptr<os_crypt_async::OSCryptAsync> os_crypt_;
+  // Extension support: set up before any profile exists, torn down after
+  // the last one is gone.
+  std::unique_ptr<VelocityExtensionsBrowserClient> extensions_client_;
+  std::unique_ptr<extensions::ExtensionsAPIClient> extensions_api_client_;
   std::unique_ptr<ProfileManager> profiles_;
   std::unique_ptr<PerformanceController> performance_;
   std::unique_ptr<TrackerBlocker> trackers_;

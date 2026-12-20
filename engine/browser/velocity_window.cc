@@ -1,5 +1,7 @@
 #include "velocity/browser/velocity_window.h"
 
+#include "velocity/extensions/browser/extension_content_hooks.h"
+
 #include <array>
 #include <vector>
 
@@ -32,6 +34,10 @@
 #include "ui/views/widget/widget.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget_delegate.h"
+#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "ui/compositor/layer.h"
+#include "ui/compositor/layer_solid_color.h"
 #include "content/public/common/url_constants.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents_capability_type.h"
@@ -203,6 +209,99 @@ class PageArea : public views::View {
 BEGIN_METADATA(PageArea)
 END_METADATA
 
+// Shows a tab's page. Until a page draws its first frame, Chromium shows
+// the view's default color, white: every new tab (and every page in a new
+// renderer process) flashed white. This sets it to the window's own color,
+// the way Chrome does with its theme color. Pages paint over it as soon as
+// they draw, so websites still get their own (or the usual white)
+// background.
+class PageWebView : public views::WebView {
+  METADATA_HEADER(PageWebView, views::WebView)
+
+ public:
+  PageWebView(content::BrowserContext* context, SkColor background)
+      : views::WebView(context), background_(background) {
+    // A solid layer of the window's color under the page, so nothing
+    // shows through (black) while a page has no frame yet, e.g. between
+    // a new tab's blank document and its first real one. Same as Chrome.
+    SetPaintToLayer(ui::LAYER_SOLID_COLOR);
+    layer()->AsSolidColor()->SetColor(SkColor4f::FromColor(background_));
+  }
+
+  void SetWebContents(content::WebContents* contents) override {
+    // The page this view showed last (the tab switched away from): until
+    // the new page draws, it shows that page's last frame instead of an
+    // empty view, so switching or opening a tab never flashes a plain
+    // color. The same thing content does within a tab when one page
+    // replaces another.
+    if (web_contents() && web_contents() != contents)
+      fallback_from_ = web_contents()->GetWeakPtr();
+    views::WebView::SetWebContents(contents);
+    if (contents && fallback_from_.get() == contents) fallback_from_ = nullptr;
+    TakeFallback();
+    ApplyBackground();
+  }
+
+  void RenderViewReady() override {
+    TakeFallback();
+    ApplyBackground();
+    views::WebView::RenderViewReady();
+  }
+
+  // The page has drawn: later page changes in this tab use content's own
+  // fallback (the tab's previous page), not the other tab's.
+  void DidFirstVisuallyNonEmptyPaint() override { fallback_from_ = nullptr; }
+
+ protected:
+  // A navigation to another site (or from the new tab's first blank
+  // document to velocity://newtab) gets a new page view: color it too.
+  void RenderFrameCreated(content::RenderFrameHost* frame) override {
+    views::WebView::RenderFrameCreated(frame);
+    TakeFallback();
+    ApplyBackground();
+  }
+  void RenderFrameHostChanged(content::RenderFrameHost* old_host,
+                              content::RenderFrameHost* new_host) override {
+    views::WebView::RenderFrameHostChanged(old_host, new_host);
+    // A new tab's blank first document replaced by velocity://newtab: the
+    // new page view needs the placeholder too (taken before content's own
+    // fallback, which would be the never-drawn blank document).
+    TakeFallback();
+    ApplyBackground();
+  }
+
+ private:
+  void ApplyBackground() {
+    // A new tab page's own color (else the window's): what shows before
+    // the page's first frame should look like the page.
+    const SkColor color =
+        (web_contents() ? NewTabBackgroundColor(web_contents())
+                        : std::nullopt)
+            .value_or(background_);
+    layer()->AsSolidColor()->SetColor(SkColor4f::FromColor(color));
+    if (!web_contents()) return;
+    if (auto* view = web_contents()->GetRenderWidgetHostView())
+      view->SetBackgroundColor(color);  // must be opaque
+  }
+
+  void TakeFallback() {
+    content::WebContents* from = fallback_from_.get();
+    if (!from || !web_contents() || from == web_contents()) return;
+    content::RenderWidgetHostView* view =
+        web_contents()->GetRenderWidgetHostView();
+    content::RenderWidgetHostView* old = from->GetRenderWidgetHostView();
+    // No-op if the view already has something to show, or the old page
+    // has no frame left.
+    if (view && old && view != old) view->TakeFallbackContentFrom(old);
+  }
+
+  const SkColor background_;
+  base::WeakPtr<content::WebContents> fallback_from_;
+};
+
+BEGIN_METADATA(PageWebView)
+END_METADATA
+
 const Shortcut* FindShortcut(const ui::Accelerator& accelerator) {
   for (const Shortcut& s : kShortcuts) {
     if (ui::Accelerator(s.key, s.modifiers) == accelerator) return &s;
@@ -234,6 +333,8 @@ base::OnceClosure& QuitClosure() {
   return *q;
 }
 }  // namespace
+
+
 
 namespace {
 
@@ -397,6 +498,24 @@ VelocityWindow* VelocityWindow::Create(
     RecordFirstPaint(self->active());
   }
   self->widget_->Show();
+#if defined(VELOCITY_TEST_AUTOMATION)
+  // Developer builds: opens a new tab (as Ctrl+T does) after N ms, for the
+  // new-tab flash check; test input can't press the window's shortcuts.
+  if (int ms = 0; base::StringToInt(
+                      base::CommandLine::ForCurrentProcess()
+                          ->GetSwitchValueASCII("velocity-test-new-tab-after"),
+                      &ms) &&
+                  ms > 0) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<VelocityWindow> w) {
+              if (w) w->NewTab();
+            },
+            self->weak_factory_.GetWeakPtr()),
+        base::Milliseconds(ms));
+  }
+#endif
   const GURL& shown = self->active()->GetVisibleURL();
   if (IsBlankPage(shown)) {
     self->FocusOmnibox();
@@ -772,7 +891,7 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
   auto page_area = std::make_unique<PageArea>();
   page_area->SetBackground(views::CreateSolidBackground(palette.frame));
   web_view_ = page_area->AddChildView(
-      std::make_unique<views::WebView>(browser_context_));
+      std::make_unique<PageWebView>(browser_context_, palette.frame));
   divider_ = page_area->AddChildView(std::make_unique<SplitDivider>(
       base::BindRepeating(&VelocityWindow::OnDividerDragged,
                           base::Unretained(this)),
@@ -782,7 +901,7 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           base::Unretained(this))));
   split_view_ = page_area->AddChildView(
-      std::make_unique<views::WebView>(browser_context_));
+      std::make_unique<PageWebView>(browser_context_, palette.frame));
   divider_->SetVisible(false);
   split_view_->SetVisible(false);
   page_area->SetViews(web_view_, divider_, split_view_);
@@ -820,6 +939,9 @@ VelocityWindow::~VelocityWindow() {
   omnibox_ = nullptr;
   back_ = nullptr;
   forward_ = nullptr;
+  // The suggestion popup is a child window of widget_ and points at it:
+  // it goes first.
+  omnibox_popup_.reset();
   widget_.reset();  // destroys the views tree
   delegate_.reset();
   tabs_.clear();
@@ -869,6 +991,7 @@ content::WebContents* VelocityWindow::AddTab(
   AdMuteTabHelper::CreateForWebContents(contents.get());
   FaviconTabHelper::CreateForWebContents(contents.get());
   DownloadLimiter::CreateForWebContents(contents.get());
+  extension_hooks::AttachToTab(contents.get());  // content scripts' APIs
   auto* raw = contents.get();
   tabs_.insert(tabs_.begin() + index, std::move(contents));
   if ((foreground || tabs_.size() == 1) && !restoring_) {
@@ -1311,6 +1434,7 @@ bool VelocityWindow::SuspendTab(
   RestoreTab(light.get(), state);
   light->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(light.get());
+  extension_hooks::AttachToTab(light.get());
   // Keep showing the page's icon on the suspended tab.
   FaviconTabHelper::CreateForWebContents(light.get());
   if (auto* old_icon = FaviconTabHelper::FromWebContents(slot.get()))
@@ -1329,6 +1453,7 @@ bool VelocityWindow::SuspendTab(
 void VelocityWindow::NewTab() {
   OpenNewTabPage(AddTab(NewContents(), tabs_.size(), /*foreground=*/true));
 }
+
 
 void VelocityWindow::ShowInternalPage(const char* host) {
   for (size_t i = 0; i < tabs_.size(); ++i) {  // reuse an open tab
@@ -1807,6 +1932,19 @@ content::KeyboardEventProcessingResult VelocityWindow::PreHandleKeyboardEvent(
   return content::KeyboardEventProcessingResult::NOT_HANDLED;
 }
 
+bool VelocityWindow::DidAddMessageToConsole(
+    content::WebContents* source,
+    blink::mojom::ConsoleMessageLevel,
+    const std::u16string&,
+    int32_t,
+    const std::u16string&) {
+  // Websites' console messages are theirs (DevTools still shows them); they
+  // don't go to VELOCITY's log, which would flood the terminal and record
+  // the addresses you visit. VELOCITY's own pages keep logging (returning
+  // false hands them to content's default logging).
+  return !source->GetLastCommittedURL().SchemeIs(content::kChromeUIScheme);
+}
+
 bool VelocityWindow::HandleKeyboardEvent(
     content::WebContents* source,
     const input::NativeWebKeyboardEvent& event) {
@@ -1878,6 +2016,7 @@ void VelocityWindow::NavigationStateChanged(content::WebContents* source,
   if (changed & (content::INVALIDATE_TYPE_URL | content::INVALIDATE_TYPE_TITLE)) {
     if (auto* store = session_store()) store->MarkDirty();
   }
+  if (changed & content::INVALIDATE_TYPE_URL) ResetNewTabBackground(source);
   if (source == active()) UpdateToolbar();
   if (changed & content::INVALIDATE_TYPE_TAB) UpdateCrashedOverlays();
   UpdateTabStrip();

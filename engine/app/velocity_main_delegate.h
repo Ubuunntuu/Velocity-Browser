@@ -10,6 +10,7 @@ namespace velocity {
 class VelocityContentClient;
 class VelocityContentBrowserClient;
 class VelocityContentRendererClient;
+class VelocityContentUtilityClient;
 
 class VelocityMainDelegate : public content::ContentMainDelegate {
  public:
@@ -21,11 +22,13 @@ class VelocityMainDelegate : public content::ContentMainDelegate {
   content::ContentClient* CreateContentClient() override;
   content::ContentBrowserClient* CreateContentBrowserClient() override;
   content::ContentRendererClient* CreateContentRendererClient() override;
+  content::ContentUtilityClient* CreateContentUtilityClient() override;
 
  private:
   std::unique_ptr<VelocityContentClient> content_client_;
   std::unique_ptr<VelocityContentBrowserClient> browser_client_;
   std::unique_ptr<VelocityContentRendererClient> renderer_client_;
+  std::unique_ptr<VelocityContentUtilityClient> utility_client_;
 };
 }  // namespace velocity
 

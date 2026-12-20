@@ -17,6 +17,12 @@ constexpr const char* kForbidden[] = {
     // Grants camera/microphone without asking (skips permission prompts).
     "use-fake-ui-for-media-stream",
     "auto-accept-camera-and-microphone-capture",
+    // Extensions: would let them script browser pages or other extensions,
+    // treat an extension as trusted, or skip file-access checks.
+    "extensions-on-chrome-urls",
+    "extensions-on-extension-urls",
+    "allowlisted-extension-id",
+    "disable-extensions-file-access-check",
 };
 }  // namespace
 

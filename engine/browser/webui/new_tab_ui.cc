@@ -14,6 +14,8 @@
 #include "base/files/file_util.h"
 #include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/no_destructor.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
@@ -66,6 +68,95 @@ bool WriteImage(base::FilePath dir, std::string ext, std::string bytes) {
       dir.Append(kImageBaseName).AddExtensionASCII(ext), bytes);
 }
 
+std::set<std::string> HiddenSites(PrefService* p) {
+  std::set<std::string> out;
+  for (const base::Value& v : p->GetList(prefs::kNtpHiddenSites)) {
+    if (v.is_string()) out.insert(v.GetString());
+  }
+  return out;
+}
+
+std::vector<NtpShortcut> SavedShortcuts(PrefService* p) {
+  std::vector<NtpShortcut> out;
+  for (const base::Value& v : p->GetList(prefs::kNtpCustomShortcuts)) {
+    if (!v.is_dict()) continue;
+    const std::string* title = v.GetDict().FindString("title");
+    const std::string* url = v.GetDict().FindString("url");
+    if (!title || !url) continue;
+    if (auto s = MakeShortcut(*title, *url)) out.push_back(std::move(*s));
+    if (out.size() >= kMaxNtpShortcuts) break;
+  }
+  return out;
+}
+
+using TilesCallback = base::OnceCallback<void(std::vector<NtpShortcut>)>;
+
+// The tiles the page shows. Most-visited ones come from the history
+// database (read on its own thread), so `done` may run later. It never
+// touches `ctx`, so it is safe even if the profile has gone by then.
+void LoadTiles(VelocityBrowserContext* ctx,
+               base::CancelableTaskTracker* tracker,
+               TilesCallback done) {
+  PrefService* p = ctx->prefs();
+  const std::string mode = p->GetString(prefs::kNtpShortcuts);
+  history::HistoryService* history = ctx->history_service();
+  if (mode == "most_visited" && !ctx->IsOffTheRecord() && history) {
+    std::set<std::string> hidden = HiddenSites(p);
+    const int max = p->GetInteger(prefs::kNtpMaxTiles);
+    const int count = max + static_cast<int>(hidden.size());
+    history->QueryMostVisitedURLs(
+        count,
+        base::BindOnce(
+            [](std::set<std::string> hidden, size_t max, TilesCallback done,
+               history::MostVisitedURLList urls) {
+              std::vector<NtpShortcut> candidates;
+              for (const history::MostVisitedURL& u : urls)
+                candidates.push_back({base::UTF16ToUTF8(u.title), u.url});
+              std::move(done).Run(PickMostVisited(candidates, hidden, max));
+            },
+            std::move(hidden), static_cast<size_t>(max), std::move(done)),
+        tracker);
+    return;
+  }
+  std::move(done).Run(mode == "custom" ? SavedShortcuts(p)
+                                       : std::vector<NtpShortcut>());
+}
+
+// Everything the page shows except its tiles.
+base::DictValue PageState(VelocityBrowserContext* ctx) {
+  PrefService* p = ctx->prefs();
+  base::DictValue d;
+  d.Set("private", ctx->IsOffTheRecord());
+  d.Set("background", p->GetString(prefs::kNtpBackground));
+  const std::string& ext = p->GetString(prefs::kNtpBackgroundImage);
+  // Always served as .png: WebUI labels only .png/.jpg as images, and
+  // Blink picks the decoder from the bytes (checked by SniffImageType).
+  d.Set("image", ext.empty() ? std::string()
+                             : "background.png?v=" +
+                                   base::NumberToString(p->GetInteger(
+                                       prefs::kNtpBackgroundVersion)));
+  d.Set("dim", p->GetInteger(prefs::kNtpBackgroundDim));
+  d.Set("shortcuts", p->GetString(prefs::kNtpShortcuts));
+  d.Set("max_tiles", p->GetInteger(prefs::kNtpMaxTiles));
+  d.Set("show_search", p->GetBoolean(prefs::kNtpShowSearch));
+  d.Set("show_clock", p->GetBoolean(prefs::kNtpShowClock));
+  d.Set("hidden_count", static_cast<int>(HiddenSites(p).size()));
+  d.Set("engine",
+        prefs::SearchEngineById(p->GetString(prefs::kSearchEngine)).name);
+  return d;
+}
+
+void SetTiles(base::DictValue& state, const std::vector<NtpShortcut>& tiles) {
+  base::ListValue list;
+  for (const NtpShortcut& s : tiles) {
+    base::DictValue t;
+    t.Set("title", s.title);
+    t.Set("url", s.url.spec());
+    list.Append(std::move(t));
+  }
+  state.Set("tiles", std::move(list));
+}
+
 class NewTabHandler : public content::WebUIMessageHandler {
  public:
   void RegisterMessages() override {
@@ -103,18 +194,7 @@ class NewTabHandler : public content::WebUIMessageHandler {
     return true;
   }
 
-  std::vector<NtpShortcut> CustomShortcuts() {
-    std::vector<NtpShortcut> out;
-    for (const base::Value& v : prefs()->GetList(prefs::kNtpCustomShortcuts)) {
-      if (!v.is_dict()) continue;
-      const std::string* title = v.GetDict().FindString("title");
-      const std::string* url = v.GetDict().FindString("url");
-      if (!title || !url) continue;
-      if (auto s = MakeShortcut(*title, *url)) out.push_back(std::move(*s));
-      if (out.size() >= kMaxNtpShortcuts) break;
-    }
-    return out;
-  }
+  std::vector<NtpShortcut> CustomShortcuts() { return SavedShortcuts(prefs()); }
 
   void SetCustomShortcuts(const std::vector<NtpShortcut>& list) {
     base::ListValue out;
@@ -127,74 +207,19 @@ class NewTabHandler : public content::WebUIMessageHandler {
     prefs()->SetList(prefs::kNtpCustomShortcuts, std::move(out));
   }
 
-  std::set<std::string> Hidden() {
-    std::set<std::string> out;
-    for (const base::Value& v : prefs()->GetList(prefs::kNtpHiddenSites)) {
-      if (v.is_string()) out.insert(v.GetString());
-    }
-    return out;
-  }
-
-  // Replies with everything the page shows. Most-visited tiles come from
-  // the history database (read on its own thread), so this can be async.
+  // Replies with everything the page shows.
   void SendState(const std::string& callback_id) {
-    const std::string mode = prefs()->GetString(prefs::kNtpShortcuts);
-    history::HistoryService* history = context()->history_service();
-    if (mode == "most_visited" && !context()->IsOffTheRecord() && history) {
-      const int max = prefs()->GetInteger(prefs::kNtpMaxTiles);
-      tracker_.TryCancelAll();
-      history->QueryMostVisitedURLs(
-          max + static_cast<int>(Hidden().size()),
-          base::BindOnce(&NewTabHandler::OnMostVisited,
-                         weak_factory_.GetWeakPtr(), callback_id),
-          &tracker_);
-      return;
-    }
-    std::vector<NtpShortcut> tiles;
-    if (mode == "custom") tiles = CustomShortcuts();
-    Reply(callback_id, tiles);
+    tracker_.TryCancelAll();
+    LoadTiles(context(), &tracker_,
+              base::BindOnce(&NewTabHandler::Reply, weak_factory_.GetWeakPtr(),
+                             callback_id));
   }
 
-  void OnMostVisited(std::string callback_id,
-                     history::MostVisitedURLList urls) {
-    std::vector<NtpShortcut> candidates;
-    for (const history::MostVisitedURL& u : urls)
-      candidates.push_back({base::UTF16ToUTF8(u.title), u.url});
-    last_most_visited_ = PickMostVisited(
-        candidates, Hidden(),
-        static_cast<size_t>(prefs()->GetInteger(prefs::kNtpMaxTiles)));
-    Reply(callback_id, last_most_visited_);
-  }
-
-  void Reply(const std::string& callback_id,
-             const std::vector<NtpShortcut>& tiles) {
-    PrefService* p = prefs();
-    base::DictValue d;
-    d.Set("private", context()->IsOffTheRecord());
-    d.Set("background", p->GetString(prefs::kNtpBackground));
-    const std::string& ext = p->GetString(prefs::kNtpBackgroundImage);
-    // Always served as .png: WebUI labels only .png/.jpg as images, and
-    // Blink picks the decoder from the bytes (checked by SniffImageType).
-    d.Set("image", ext.empty() ? std::string()
-                               : "background.png?v=" +
-                                     base::NumberToString(p->GetInteger(
-                                         prefs::kNtpBackgroundVersion)));
-    d.Set("dim", p->GetInteger(prefs::kNtpBackgroundDim));
-    d.Set("shortcuts", p->GetString(prefs::kNtpShortcuts));
-    d.Set("max_tiles", p->GetInteger(prefs::kNtpMaxTiles));
-    d.Set("show_search", p->GetBoolean(prefs::kNtpShowSearch));
-    d.Set("show_clock", p->GetBoolean(prefs::kNtpShowClock));
-    d.Set("hidden_count", static_cast<int>(Hidden().size()));
-    d.Set("engine",
-          prefs::SearchEngineById(p->GetString(prefs::kSearchEngine)).name);
-    base::ListValue list;
-    for (const NtpShortcut& s : tiles) {
-      base::DictValue t;
-      t.Set("title", s.title);
-      t.Set("url", s.url.spec());
-      list.Append(std::move(t));
-    }
-    d.Set("tiles", std::move(list));
+  void Reply(std::string callback_id, std::vector<NtpShortcut> tiles) {
+    if (prefs()->GetString(prefs::kNtpShortcuts) == "most_visited")
+      last_most_visited_ = tiles;
+    base::DictValue d = PageState(context());
+    SetTiles(d, tiles);
     ResolveJavascriptCallback(base::Value(callback_id),
                               base::Value(std::move(d)));
   }
@@ -395,6 +420,44 @@ bool IsImagePath(std::string_view path) {
   return path.substr(0, path.find_first_of("?#")) == "background.png";
 }
 
+bool IsStatePath(std::string_view path) {
+  return path.substr(0, path.find_first_of("?#")) == "state.css";
+}
+
+bool IsStateScriptPath(std::string_view path) {
+  return path.substr(0, path.find_first_of("?#")) == "state.js";
+}
+
+// state.js: everything the page shows, so it draws complete on its first
+// frame instead of waiting for a round trip to NewTabHandler.
+void SendStateScript(VelocityBrowserContext* ctx,
+                     content::WebUIDataSource::GotDataCallback done) {
+  // The reply never touches the profile (see LoadTiles), so a tracker that
+  // lives for the whole run is fine; it is only used on the UI thread.
+  static base::NoDestructor<base::CancelableTaskTracker> tracker;
+  LoadTiles(ctx, tracker.get(),
+            base::BindOnce(
+                [](base::DictValue state,
+                   content::WebUIDataSource::GotDataCallback done,
+                   std::vector<NtpShortcut> tiles) {
+                  SetTiles(state, tiles);
+                  std::string js = "window.ntpInitialState = " +
+                                   base::WriteJson(state).value_or("null") +
+                                   ";\n";
+                  std::move(done).Run(
+                      base::MakeRefCounted<base::RefCountedString>(
+                          std::move(js)));
+                },
+                PageState(ctx), std::move(done)));
+}
+
+std::string StateCss(PrefService* p) {
+  return NtpInitialCss(p->GetString(prefs::kNtpBackground),
+                       !p->GetString(prefs::kNtpBackgroundImage).empty(),
+                       p->GetInteger(prefs::kNtpBackgroundVersion),
+                       p->GetInteger(prefs::kNtpBackgroundDim));
+}
+
 // The saved background, whatever its real type (see Reply()). Blocking.
 scoped_refptr<base::RefCountedMemory> ReadImage(base::FilePath dir) {
   base::FileEnumerator files(dir, /*recursive=*/false,
@@ -417,11 +480,22 @@ NewTabUI::NewTabUI(content::WebUI* web_ui) : content::WebUIController(web_ui) {
   const base::FilePath dir = ImageDir(ctx);
   source->SetRequestFilter(
       base::BindRepeating([](const std::string& path) {
-        return !ResourceForPath(path).empty() || IsImagePath(path);
+        return !ResourceForPath(path).empty() || IsImagePath(path) ||
+               IsStatePath(path) || IsStateScriptPath(path);
       }),
       base::BindRepeating(
-          [](base::FilePath dir, const std::string& path,
+          [](base::FilePath dir, VelocityBrowserContext* ctx,
+             const std::string& path,
              content::WebUIDataSource::GotDataCallback done) {
+            if (IsStatePath(path)) {  // UI thread: prefs are read here
+              std::move(done).Run(base::MakeRefCounted<base::RefCountedString>(
+                  StateCss(ctx->prefs())));
+              return;
+            }
+            if (IsStateScriptPath(path)) {
+              SendStateScript(ctx, std::move(done));
+              return;
+            }
             if (!IsImagePath(path)) {
               std::move(done).Run(base::MakeRefCounted<base::RefCountedString>(
                   std::string(ResourceForPath(path))));
@@ -431,7 +505,10 @@ NewTabUI::NewTabUI(content::WebUI* web_ui) : content::WebUIController(web_ui) {
                 FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
                 base::BindOnce(&ReadImage, dir), std::move(done));
           },
-          dir));
+          dir,
+          // The data source lives in the profile's URL data manager, so it
+          // never outlives the profile.
+          base::Unretained(static_cast<VelocityBrowserContext*>(ctx))));
   using network::mojom::CSPDirectiveName;
   source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc,
                                         "script-src 'self';");

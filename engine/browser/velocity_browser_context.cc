@@ -29,6 +29,14 @@
 #include "velocity/browser/download_history_store.h"
 #include "velocity/browser/velocity_client_hints.h"
 #include "velocity/browser/velocity_window.h"
+#include "components/keyed_service/content/browser_context_dependency_manager.h"
+#include "components/user_prefs/user_prefs.h"
+#include "extensions/browser/api/runtime/runtime_api.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_system.h"
+#include "extensions/browser/permissions_manager.h"
+#include "extensions/browser/extensions_browser_client.h"
+#include "velocity/extensions/browser/velocity_extensions_browser_client.h"
 
 namespace velocity {
 
@@ -48,6 +56,14 @@ VelocityBrowserContext::VelocityBrowserContext(
     auto registry = base::MakeRefCounted<user_prefs::PrefRegistrySyncable>();
     prefs::RegisterProfilePrefs(registry.get());
     SitePermissions::RegisterProfilePrefs(registry.get());
+    // Settings of per-profile services (extensions keep their install
+    // list and per-extension state in this profile's Preferences).
+    BrowserContextDependencyManager::GetInstance()
+        ->RegisterProfilePrefsForServices(registry.get());
+    // //extensions settings Chrome registers outside the services.
+    extensions::ExtensionPrefs::RegisterProfilePrefs(registry.get());
+    extensions::PermissionsManager::RegisterProfilePrefs(registry.get());
+    extensions::RuntimeAPI::RegisterPrefs(registry.get());
     PrefServiceFactory factory;
     factory.set_user_prefs(
         base::MakeRefCounted<JsonPrefStore>(path_.Append("Preferences")));
@@ -76,6 +92,24 @@ VelocityBrowserContext::VelocityBrowserContext(
     session_store_ = std::make_unique<SessionStore>(
         path_, base::BindRepeating(&VelocityWindow::CaptureSession,
                                    base::Unretained(this)));
+    user_prefs::UserPrefs::Set(this, prefs_.get());
+    VelocityExtensionsBrowserClient::ContextCreated(this);
+    // Services read their settings, so they start once settings are loaded
+    // (right away unless they load in the background).
+    RunWhenReady(base::BindOnce(&VelocityBrowserContext::StartKeyedServices,
+                                weak_factory_.GetWeakPtr()));
+  }
+}
+
+void VelocityBrowserContext::StartKeyedServices() {
+  BrowserContextDependencyManager::GetInstance()->CreateBrowserContextServices(
+      this);
+  services_started_ = true;
+  // Extensions: regular profiles only, and only when the extension layer is
+  // set up (it isn't in unit tests).
+  if (!off_the_record_ && extensions::ExtensionsBrowserClient::Get()) {
+    extensions::ExtensionSystem::Get(this)->InitForRegularProfile(
+        /*extensions_enabled=*/true);
   }
 }
 
@@ -99,6 +133,9 @@ std::unique_ptr<VelocityBrowserContext> VelocityBrowserContext::CreatePrivate(
   auto context = std::make_unique<VelocityBrowserContext>(
       parent->GetPath(), /*off_the_record=*/true, /*os_crypt=*/nullptr);
   context->parent_ = parent;
+  user_prefs::UserPrefs::Set(context.get(), parent->prefs());
+  VelocityExtensionsBrowserClient::ContextCreated(context.get());
+  context->StartKeyedServices();  // extensions stay disabled for it
   return context;
 }
 
@@ -107,6 +144,13 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   // handler, a pref observer while prefs_ is being destroyed) must not
   // build a new one on top of half-destroyed settings.
   destroying_ = true;
+  // Per-profile services (extension system, its workers and hosts) shut
+  // down first, while everything they use still exists.
+  if (services_started_) {
+    BrowserContextDependencyManager::GetInstance()
+        ->DestroyBrowserContextServices(this);
+  }
+  VelocityExtensionsBrowserClient::ContextDestroyed(this);
   DiscardUndecidedDangerousDownloads();  // before the list stops updating
   download_history_.reset();  // stops observing before the manager goes
   // The DownloadManager belongs to the BrowserContext base class and shuts

@@ -175,6 +175,11 @@ class VelocityWindow : public content::WebContentsDelegate,
       const input::NativeWebKeyboardEvent& event) override;
   bool HandleKeyboardEvent(content::WebContents* source,
                            const input::NativeWebKeyboardEvent& event) override;
+  bool DidAddMessageToConsole(content::WebContents* source,
+                              blink::mojom::ConsoleMessageLevel log_level,
+                              const std::u16string& message,
+                              int32_t line_no,
+                              const std::u16string& source_id) override;
 
   // views::TextfieldController
   void ContentsChanged(views::Textfield* sender,
@@ -236,6 +241,7 @@ class VelocityWindow : public content::WebContentsDelegate,
   // died, and removes it once the page runs again.
   void UpdateCrashedOverlays();
   void UpdatePageViews();  // which tab(s) the page area shows
+
   views::WebView* ActiveWebView();
   uintptr_t IdOf(size_t index) const;
   bool InSplit(size_t index) const;

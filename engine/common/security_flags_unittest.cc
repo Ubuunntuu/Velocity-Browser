@@ -45,3 +45,17 @@ TEST(SecurityFlags, IsolateOriginsDisableRejected) {
 }
 
 }  // namespace velocity
+
+namespace velocity {
+TEST(SecurityFlags, ExtensionLooseningSwitchesRejected) {
+  for (const char* sw : {"extensions-on-chrome-urls", "extensions-on-extension-urls",
+                         "allowlisted-extension-id",
+                         "disable-extensions-file-access-check"}) {
+    base::CommandLine cl(base::CommandLine::NO_PROGRAM);
+    cl.AppendSwitch(sw);
+    std::string bad;
+    EXPECT_FALSE(IsCommandLineSecure(cl, &bad)) << sw;
+    EXPECT_EQ(bad, sw);
+  }
+}
+}  // namespace velocity

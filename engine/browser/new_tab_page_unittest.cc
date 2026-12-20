@@ -4,7 +4,9 @@
 #include <string>
 #include <vector>
 
+#include "base/strings/string_number_conversions.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "velocity/browser/webui/new_tab_resources.h"
 
 namespace velocity {
 
@@ -99,6 +101,59 @@ TEST(NewTabPage, MostVisitedSkipsHiddenDuplicatesAndOtherSchemes) {
   EXPECT_EQ("A", out[0].title);
   EXPECT_EQ("b.com", out[1].title);  // untitled: host without www.
   EXPECT_EQ("C", out[2].title);
+}
+
+}  // namespace velocity
+
+namespace velocity {
+
+TEST(NewTabPage, BuiltInBackgroundsMatchThePageScript) {
+  // The first-frame stylesheet must draw exactly what the script will.
+  for (int i = 0; i < kNtpColorCount; ++i) {
+    const std::string id = "color:" + base::NumberToString(i);
+    const std::string_view css = NtpBackgroundCss(id);
+    ASSERT_FALSE(css.empty()) << id;
+    EXPECT_NE(std::string_view(kNewTabJs).find("'" + std::string(css) + "'"),
+              std::string_view::npos)
+        << id;
+  }
+  for (int i = 0; i < kNtpGradientCount; ++i) {
+    const std::string id = "gradient:" + base::NumberToString(i);
+    const std::string_view css = NtpBackgroundCss(id);
+    ASSERT_FALSE(css.empty()) << id;
+    EXPECT_NE(std::string_view(kNewTabJs).find("'" + std::string(css) + "'"),
+              std::string_view::npos)
+        << id;
+  }
+  EXPECT_TRUE(NtpBackgroundCss("default").empty());
+  EXPECT_TRUE(NtpBackgroundCss("gradient:6").empty());
+  EXPECT_TRUE(NtpBackgroundCss("color:-1").empty());
+}
+
+TEST(NewTabPage, InitialCssHasTheSavedBackground) {
+  EXPECT_EQ("#bg{background:linear-gradient(135deg, #1c1e22, #3d4148)}",
+            NtpInitialCss("gradient:5", false, 0, 0));
+  EXPECT_EQ("", NtpInitialCss("default", false, 0, 0));
+  EXPECT_EQ("", NtpInitialCss("image", /*has_image=*/false, 3, 40));
+  const std::string img = NtpInitialCss("image", true, 3, 40);
+  EXPECT_NE(img.find("background.png?v=3"), std::string::npos);
+  EXPECT_NE(img.find("#dim-overlay{opacity:0.4}"), std::string::npos);
+  // Nothing from outside the allow-list reaches the stylesheet.
+  EXPECT_EQ("", NtpInitialCss("gradient:5}body{x", false, 0, 0));
+}
+
+}  // namespace velocity
+
+namespace velocity {
+
+TEST(NewTabPage, BaseColorIsTheBackgroundsAverage) {
+  // Steel: #1c1e22 and #3d4148.
+  EXPECT_EQ(SkColorSetRGB(0x2c, 0x2f, 0x35), NtpBaseColor("gradient:5"));
+  EXPECT_EQ(SkColorSetRGB(0x0d, 0x26, 0x30), NtpBaseColor("color:5"));
+  const SkColor base = NtpBaseColor("default");
+  EXPECT_EQ(base, NtpBaseColor("image"));
+  EXPECT_EQ(base, NtpBaseColor("gradient:9"));
+  EXPECT_EQ(SK_AlphaOPAQUE, SkColorGetA(base));
 }
 
 }  // namespace velocity
