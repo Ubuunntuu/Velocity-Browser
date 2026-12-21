@@ -1,6 +1,7 @@
 #ifndef VELOCITY_EXTENSIONS_BROWSER_EXTENSION_CONTENT_HOOKS_H_
 #define VELOCITY_EXTENSIONS_BROWSER_EXTENSION_CONTENT_HOOKS_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,11 +12,30 @@
 // The ContentBrowserClient hooks extension support needs, kept together so
 // VelocityContentBrowserClient only forwards to them. Each mirrors what
 // Chrome's ChromeContentBrowserClient(ExtensionsPart) does for extensions.
+namespace views {
+class View;
+}
+
+namespace velocity {
+class VelocityWindow;
+}
+
 namespace velocity::extension_hooks {
 
-// Lets a tab's content scripts reach the extension system (regular
-// profiles only; private tabs never run extension code).
-void AttachToTab(content::WebContents* web_contents);
+// Lets a tab's content scripts reach the extension system and gives the
+// tab its chrome.tabs id (regular profiles only; private tabs never run
+// extension code). `replaces`: the tab this one stands in for (suspension),
+// whose id it keeps.
+void AttachToTab(content::WebContents* web_contents,
+                 content::WebContents* replaces = nullptr);
+
+// chrome.windows / chrome.tabs events from VelocityWindow: its toolbar was
+// refreshed (active tab may have changed), or it's being destroyed.
+void OnWindowUpdated(VelocityWindow* window);
+void OnWindowClosed(VelocityWindow* window);
+
+// The toolbar's extensions button and each extension's action icon.
+std::unique_ptr<views::View> CreateToolbarItems(VelocityWindow* window);
 
 // The chrome-extension:// scheme.
 bool IsExtensionURL(const GURL& url);

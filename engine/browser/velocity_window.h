@@ -123,6 +123,24 @@ class VelocityWindow : public content::WebContentsDelegate,
   static bool SuspendNow(content::BrowserContext* ctx,
                          content::WebContents* tab);
 
+  // --- Extensions (engine/extensions/browser/tabs_bridge.*): what
+  // chrome.tabs / chrome.windows see. Only the current workspace's tabs.
+  static const std::vector<VelocityWindow*>& AllWindows();
+  content::BrowserContext* browser_context() const { return browser_context_; }
+  size_t tab_count() const { return tabs_.size(); }
+  content::WebContents* tab_at(size_t index) const {
+    return index < tabs_.size() ? tabs_[index].get() : nullptr;
+  }
+  size_t active_tab_index() const { return active_index_; }
+  int TabIndexOf(const content::WebContents* contents) const {
+    return IndexOf(contents);
+  }
+  views::Widget* widget() const { return widget_.get(); }
+  // Opens `url` in a new tab at `index` (the end if past it).
+  content::WebContents* OpenTabForExtension(const GURL& url,
+                                            size_t index,
+                                            bool active);
+
   ~VelocityWindow() override;
 
   // TabStripDelegate
@@ -168,6 +186,9 @@ class VelocityWindow : public content::WebContentsDelegate,
   void LoadingStateChanged(content::WebContents* source,
                            bool should_show_loading_ui) override;
   void CloseContents(content::WebContents* source) override;
+  // Right-click menu on pages (extensions/browser/page_context_menu.*).
+  bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
+                         const content::ContextMenuParams& params) override;
   void ContentsMouseEvent(content::WebContents* source,
                           const ui::Event& event) override;
   content::KeyboardEventProcessingResult PreHandleKeyboardEvent(

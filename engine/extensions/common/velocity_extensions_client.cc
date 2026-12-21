@@ -7,6 +7,7 @@
 #include "extensions/common/extension_urls.h"
 #include "extensions/common/url_pattern_set.h"
 #include "velocity/common/velocity_urls.h"
+#include "velocity/extensions/common/velocity_extensions_api_provider.h"
 
 namespace velocity {
 
@@ -18,6 +19,7 @@ VelocityExtensionsClient::VelocityExtensionsClient()
   // declarativeNetRequest, alarms, ...). Chrome-layer APIs (tabs, windows,
   // action, contextMenus) are not available: see docs/EXTENSIONS.md.
   AddAPIProvider(std::make_unique<extensions::CoreExtensionsAPIProvider>());
+  AddAPIProvider(std::make_unique<VelocityExtensionsAPIProvider>());
 }
 
 VelocityExtensionsClient::~VelocityExtensionsClient() = default;

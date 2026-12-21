@@ -25,10 +25,12 @@ class VelocityMainDelegate : public content::ContentMainDelegate {
   content::ContentUtilityClient* CreateContentUtilityClient() override;
 
  private:
-  std::unique_ptr<VelocityContentClient> content_client_;
   std::unique_ptr<VelocityContentBrowserClient> browser_client_;
   std::unique_ptr<VelocityContentRendererClient> renderer_client_;
   std::unique_ptr<VelocityContentUtilityClient> utility_client_;
+  // Last, so it is destroyed first: it keeps raw_ptrs to the clients
+  // above (a utility process crashed on exit when it outlived them).
+  std::unique_ptr<VelocityContentClient> content_client_;
 };
 }  // namespace velocity
 

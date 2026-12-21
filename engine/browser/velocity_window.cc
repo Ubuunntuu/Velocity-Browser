@@ -1,6 +1,7 @@
 #include "velocity/browser/velocity_window.h"
 
 #include "velocity/extensions/browser/extension_content_hooks.h"
+#include "velocity/extensions/browser/page_context_menu.h"
 
 #include <array>
 #include <vector>
@@ -779,6 +780,8 @@ VelocityWindow::VelocityWindow(content::BrowserContext* ctx)
           },
           weak),
       icons::kShield, u"Tracker blocking"));
+  // Extensions button + each extension's toolbar icon.
+  toolbar->AddChildView(extension_hooks::CreateToolbarItems(this));
   star_ = toolbar->AddChildView(style::MakeIconButton(
       base::BindRepeating(
           [](base::WeakPtr<VelocityWindow> w) {
@@ -920,6 +923,7 @@ VelocityWindow::~VelocityWindow() {
   SessionStore* store = session_store();
   auto* context = static_cast<VelocityBrowserContext*>(browser_context_.get());
   std::erase(Windows(), this);
+  extension_hooks::OnWindowClosed(this);  // chrome.windows.onRemoved
   if (widget_ && widget_->GetFocusManager())
     widget_->GetFocusManager()->UnregisterAccelerators(this);
   web_view_->SetWebContents(nullptr);
@@ -1434,7 +1438,7 @@ bool VelocityWindow::SuspendTab(
   RestoreTab(light.get(), state);
   light->SetDelegate(this);
   HistoryTabHelper::CreateForWebContents(light.get());
-  extension_hooks::AttachToTab(light.get());
+  extension_hooks::AttachToTab(light.get(), slot.get());  // same tab id
   // Keep showing the page's icon on the suspended tab.
   FaviconTabHelper::CreateForWebContents(light.get());
   if (auto* old_icon = FaviconTabHelper::FromWebContents(slot.get()))
@@ -1620,6 +1624,26 @@ void VelocityWindow::BookmarkModelChanged() {
   UpdateStar();
 }
 
+// static
+const std::vector<VelocityWindow*>& VelocityWindow::AllWindows() {
+  return Windows();
+}
+
+content::WebContents* VelocityWindow::OpenTabForExtension(const GURL& url,
+                                                          size_t index,
+                                                          bool active) {
+  content::WebContents* tab = AddTab(NewContents(), index, active);
+  tab->GetController().LoadURL(url, content::Referrer(),
+                               ui::PAGE_TRANSITION_LINK, std::string());
+  return tab;
+}
+
+bool VelocityWindow::HandleContextMenu(
+    content::RenderFrameHost& render_frame_host,
+    const content::ContextMenuParams& params) {
+  return ShowPageContextMenu(this, render_frame_host, params);
+}
+
 void VelocityWindow::OpenURL(const GURL& url,
                              WindowOpenDisposition disposition) {
   if (!active() || !url.SchemeIsHTTPOrHTTPS()) return;
@@ -1783,6 +1807,7 @@ void VelocityWindow::UpdateToolbar() {
   delegate_->SetTitle(title.empty() ? app : title + u" — " + app);
   UpdateStar();
   UpdateShield();
+  extension_hooks::OnWindowUpdated(this);  // active tab, toolbar icons
 }
 
 void VelocityWindow::UpdateShield() {

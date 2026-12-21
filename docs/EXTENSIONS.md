@@ -35,7 +35,7 @@ Chrome's own implementations are the reference. VELOCITY's side lives in
 | ExtensionsBrowserClient | `browser/velocity_extensions_browser_client.*` | How profiles relate; private profiles never run extensions |
 | ExtensionSystem | `browser/velocity_extension_system.*` | Per-profile owner of the registry, stores, script manager; loads installed extensions off the UI thread at startup; uninstall deletes the extension's stored data; the approval rule, `.crx` installs, approve/turn off/remove |
 | API client | `browser/velocity_extensions_api_client.*` | Messaging delegate (native messaging refused, private windows can't connect); a Web Store delegate that refuses everything, and the store's `webstorePrivate.*` functions replaced with "not supported" (they'd reach Chrome-only install code) |
-| Host / runtime delegates | `browser/velocity_extension_host_delegate.*`, `browser/velocity_runtime_api_delegate.*` | What extension pages may ask of the browser: camera/mic refused, tab opening dropped (until stage 3), no uninstall-page opening |
+| Host / runtime delegates | `browser/velocity_extension_host_delegate.*`, `browser/velocity_runtime_api_delegate.*` | What extension pages may ask of the browser: camera/mic refused, tabs opened by extensions go to the last focused window (web pages and the extension's own pages only), no uninstall-page opening |
 | Content hooks | `browser/extension_content_hooks.*` | The `ContentBrowserClient` hooks (`chrome-extension://` loaders, process map, browser↔page interfaces, webRequest/DNR proxy) |
 | Renderer client | `renderer/velocity_extensions_renderer_client.*` | Sets up `//extensions`' renderer Dispatcher (bindings for content scripts, extension pages, extension workers) |
 
@@ -124,9 +124,12 @@ APIs that exist with `//extensions` alone (available in VELOCITY as of
 stage 1; only those marked "tested" have been shown to work):
 
 - **Tested (e2e):** `runtime` (messaging, `onInstalled`, `getPlatformInfo`),
-  `storage` (`local`), content scripts, MV3 background service worker.
+  `storage` (`local`), content scripts, MV3 background service worker,
+  `scripting.executeScript` (with `activeTab`; the `scripting` permission
+  itself is defined only in `//chrome`, so VELOCITY registers it since
+  stage 3; before that `chrome.scripting` was undefined).
 - **Present, untested:** `alarms`, `declarativeNetRequest`, `webRequest`,
-  `scripting`, `i18n`, `permissions`, `offscreen`, `idle`, `dns`,
+  `i18n`, `permissions`, `offscreen`, `idle`, `dns`,
   `cookies`, `management`, `power`, `userScripts`, `clipboard`, `proxy`,
   `storage.sync`/`session`/`managed`, plus device APIs Chrome limits to apps
   (`usb`, `hid`, `serial`, `bluetooth*`, `socket`).
@@ -134,13 +137,14 @@ stage 1; only those marked "tested" have been shown to work):
 APIs that live only in `//chrome` (not available; calling them finds
 `chrome.tabs` etc. undefined):
 
-- Browser UI: `tabs`, `windows`, `tabGroups`, `action` / `browserAction` /
-  `pageAction` (toolbar button + popup), `contextMenus`, `commands`
-  (keyboard shortcuts), `sidePanel`, `omnibox`.
+- Browser UI: `tabGroups`, `browserAction` / `pageAction` (MV2),
+  `commands` (keyboard shortcuts), `sidePanel`, `omnibox`. (`tabs`,
+  `windows`, `action` and `contextMenus` are provided by VELOCITY since
+  stage 3, see below.)
 - Browser data: `bookmarks`, `history`, `downloads`, `sessions`,
   `topSites`, `browsingData`, `readingList`, `contentSettings`, `privacy`,
   `fontSettings`.
-- Other: `notifications`, `webNavigation`, `identity`, `debugger`,
+- Other: `webNavigation`, `identity`, `debugger`,
   `pageCapture`, `tabCapture`, `desktopCapture`, `tts`, `gcm`,
   `declarativeContent`, `extension` (legacy).
 - Install: the Chrome Web Store's install flow (`webstorePrivate` is
@@ -148,31 +152,113 @@ APIs that live only in `//chrome` (not available; calling them finds
   and its implementation of the install dialog and `.crx` download lives in
   `//chrome`; stage 4 investigates).
 
-## Providing the `//chrome` APIs without patching Chromium (stage 3)
+## Browser APIs and the toolbar button (stage 3)
 
-`//extensions` lets an embedder add APIs through three provider
-interfaces, the same way Chrome adds its own:
+`//extensions` lets an embedder add APIs through three provider interfaces,
+the same way Chrome adds its own. VELOCITY uses all three; nothing in
+Chromium is changed:
 
-1. **Schema and features** (`ExtensionsAPIProvider`, common): the API's JSON/
-   IDL schema, compiled with `//tools/json_schema_compiler` (GN templates in
-   `json_schema_api.gni`), and its `_api_features.json` /
-   `_permission_features.json` / `_manifest_features.json` entries compiled
-   with `json_features.gni`. VELOCITY would keep its own copies of the
-   schemas it implements under `engine/extensions/api/` (copying a schema
-   file is not patching Chromium; Chrome's `chrome/common/extensions/api`
-   targets can't be depended on without pulling in `//chrome`).
-2. **Functions** (`ExtensionsBrowserAPIProvider`, browser): one
-   `ExtensionFunction` subclass per method (`TabsQueryFunction`, ...),
-   implemented against `VelocityWindow` and its tab strip, and events
-   raised through `EventRouter` from window/tab observers.
-3. **Renderer bindings** (`ExtensionsRendererAPIProvider`): only needed for
-   APIs with custom JS bindings (e.g. `contextMenus`' click callbacks).
+1. **Schemas and features** (`engine/extensions/api/`,
+   `extensions/common/velocity_extensions_api_provider.*`): copies of
+   Chrome's `tabs`, `windows`, `action`, `contextMenus` (JSON, pruned to
+   what VELOCITY implements, so a missing function is `undefined` rather
+   than a function that fails) and `notifications` (IDL) schemas, compiled
+   with `//tools/json_schema_compiler`; VELOCITY's own `_api_features.json`
+   / `_permission_features.json`. The provider also registers the
+   `tabs`, `contextMenus` and `notifications` permissions.
+2. **Functions** (`extensions/browser/api/`, registered by
+   `velocity_extensions_browser_api_provider.*`): one `ExtensionFunction`
+   per method, written against `VelocityWindow` and its tab strip.
+   `tabs_bridge.*` gives every tab and window an id, translates between
+   them and `WebContents` / `VelocityWindow`, and raises `tabs.*` /
+   `windows.*` events.
+3. **Renderer** (`extensions/renderer/velocity_extensions_renderer_api_provider.*`):
+   `tabs.sendMessage` / `tabs.connect` (they run in the extension's process,
+   over `//extensions`' messaging) and the `action.setIcon` bindings (turn
+   `ImageData`/paths into bitmaps), shipped in `velocity.pak` from
+   `extensions/renderer/resources/`.
 
-The toolbar button (`action`) also needs UI: a Views button per extension
-in `VelocityWindow`'s toolbar and a popup bubble hosting the extension's
-popup page in an `ExtensionHost`. `action`'s manifest handling and
-`ExtensionAction` state are partly in `//extensions` already
-(`extensions/browser/extension_action*`), which helps.
+| API | What works | Not (yet) |
+|---|---|---|
+| `tabs` | `get`, `getCurrent`, `query` (all filters), `create`, `update` (url, active, muted, pinned ignored), `remove`, `reload`, `goBack`, `goForward`, `sendMessage`, `connect`; `onCreated`, `onUpdated`, `onRemoved`, `onActivated` | `move`, `duplicate`, `discard`, `group`, `captureVisibleTab`, `detectLanguage`, zoom, `executeScript` (MV2; use `scripting`) |
+| `windows` | `get`, `getCurrent`, `getLastFocused`, `getAll`, `create` (normal windows), `update` (focus, state, bounds), `remove`; `onCreated`, `onRemoved`, `onFocusChanged` | popup/panel window types, private windows |
+| `action` | icon (manifest, `setIcon` with paths or `ImageData`), title, badge text and colours, popup, enable/disable, all per tab or global; `onClicked` | `openPopup`, `getUserSettings`, `onUserSettingsChanged` |
+| `contextMenus` | `create`, `update`, `remove`, `removeAll`, `onClicked`; normal/checkbox/radio/separator items, sub-menus, `contexts`, `documentUrlPatterns`, `targetUrlPatterns`, `%s` for the selection; `action` (and MV2 `browser_action`/`page_action`) items on the icon's right-click menu | context `launcher`, `video`/`audio` controls; `action` items are limited to 6 at the top level (as in Chrome) |
+| `notifications` | `create` (basic; `image`/`list`/`progress` shown as basic), `update`, `clear`, `getAll`, `getPermissionLevel`; `onClicked`, `onClosed` | buttons (`onButtonClicked`), `requireInteraction` only as the desktop allows |
+| `activeTab` | granted to the active tab when you click the extension's icon or one of its menu items; works with `scripting` | |
+
+What the user sees:
+
+- **Toolbar button** (puzzle piece, right of the shield), works like
+  Chrome's: a menu (a bubble) with a row per installed extension: its
+  icon and name, an on/off switch and a pin button. Clicking the name does
+  what clicking its toolbar icon does (popup or `action.onClicked`, and
+  activeTab); for one that's waiting for approval (or asks for more) it
+  opens velocity://extensions at its card instead. Turning one on that
+  you turned off restores the access you already approved; turning on one
+  that was never approved opens velocity://extensions, where its access is
+  spelled out first. "Manage extensions" at the bottom. In a private
+  window the menu only says extensions don't run there.
+- **Pinned icons** next to it, one per pinned extension that's on and has
+  an `action`: its icon with the badge drawn on it, tooltip = title.
+  Extensions start unpinned. The pin is kept with the extension's prefs
+  (`velocity_pinned` in its ExtensionPrefs entry), so it survives a
+  restart and goes away when the extension is removed; turning it off
+  keeps it. Clicking opens its popup in a bubble (an `ExtensionHost` of
+  type `kExtensionPopup`, sized to its page, 25×25 to 800×600) under the
+  icon, or under the puzzle button when it isn't pinned, or sends
+  `action.onClicked`.
+- **Right-click on an icon or a menu row**: the extension's name (a
+  header), its `contextMenus` items for `action`, Pin to toolbar / Unpin
+  from toolbar, Turn off (Turn on), Manage extension (velocity://extensions
+  scrolled to its card, `?id=<id>`), Remove… (asks in a small dialog
+  first; logged in velocity://security like removals on the page).
+- **Right-click menu on pages** (VELOCITY had none before): open / copy
+  link, open / copy image address, cut / copy / paste / select all, back /
+  forward / reload, then extensions' items (a sub-menu per extension with
+  more than one).
+- **Notifications** go through VELOCITY's desktop notifications (title,
+  message, the extension's name, its icon decoded in a sandboxed process);
+  clicking them reaches the extension.
+
+Rules (on top of stages 1–2):
+
+- New permissions in plain language on the approval screen: "See the
+  address and title of every open tab" (`tabs`), "Add items to the menu you
+  get when you right-click a page" (`contextMenus`), "Show notifications on
+  your desktop" (`notifications`), "Read and change the current page, but
+  only after you click the extension or its menu item" (`activeTab`).
+- Without `tabs` (or access to the site), `url`, `title`, `favIconUrl` and
+  `pendingUrl` are left out of tab objects, and `tabs.query` can't filter
+  on them, as in Chrome.
+- Extensions only see regular windows of the profile they're installed in:
+  never private windows, their tabs or their menus. Tabs parked in another
+  workspace aren't listed either.
+- `velocity://` pages are listed with their `velocity://` address (never
+  `chrome://`), but extensions still can't script them, and no extension
+  menu items appear there. `tabs.create` / `tabs.update` / `windows.create`
+  only open web pages, `about:blank` and the extension's own pages;
+  `action.setPopup` only accepts the extension's own pages.
+- Context-menu items are kept per profile with the extension's settings
+  (MV3 workers create them once, on install) and cleared on update; at most
+  1000 per extension; at most 100 notifications at once per extension.
+
+### How stages 4–5 fit
+
+- **Store page (stage 4)**: velocity://store, opened from the toolbar
+  button's menu (a "Get extensions…" row next to "Manage extensions" in
+  `ExtensionsMenuView`). "Add to
+  VELOCITY" on a Chrome Web Store page or a pasted CWS link downloads the
+  CRX from Google's update server, checks it with the same CRX3 verifier,
+  and hands it to `VelocityExtensionSystem::InstallCrx`, so it lands on
+  the same approval screen. Auto-update reuses `//extensions`' updater;
+  an update asking for more is already turned off until re-approved
+  (stage 2).
+- **Firefox add-ons (stage 5)**: AMO's public API, `.xpi` checked against
+  its sha256, unpacked through the same sandboxed unpacker. Firefox-only
+  APIs (`browser.*` with no Chrome counterpart) are listed under "not
+  available in VELOCITY" on the approval screen, like Chrome-only
+  permissions today.
 
 ## Testing
 
@@ -189,10 +275,46 @@ popup page in an `ExtensionHost`. `action`'s manifest handling and
   approvals and data survive a restart; the loosening switches are refused.
   The file dialogs are replaced by `--velocity-test-pick-file` (developer
   builds, throwaway profiles only).
+- `scripts/e2e/run.sh extension_apis` (29 checks, 4 launches) loads
+  `scripts/e2e/data/api_extension` (action with popup, `tabs`,
+  `contextMenus`, `notifications`, `activeTab`, `scripting`) and checks:
+  the new permissions are explained before approval and nothing runs;
+  the puzzle menu lists it (waiting, can't be pinned), then on but
+  unpinned (no icon) after approval; its icon menu (header, Pin, Turn
+  off, Manage extension, Remove…) and pinning puts the icon on the
+  toolbar; the popup opens under the icon when pinned and under the puzzle
+  button when not; `contextMenus` items for `action` only on the icon menu
+  (label `&` kept), clicking one reaches `onClicked` with the tab; "Manage
+  extension" opens velocity://extensions with its card highlighted; the
+  real puzzle-menu bubble opens, rebuilds on pin changes and closes; `tabs` create / query / update /
+  remove with all four events, `velocity://` URLs never shown as
+  `chrome://`; only web pages and the extension's own pages can be opened;
+  `windows` getAll / create / remove with events, private windows refused;
+  badge text / colour / title global and per tab; `setIcon` with
+  `ImageData`; no page access before a click, access after it (activeTab +
+  `scripting.executeScript`); the popup opens over the page and
+  `window.close()` closes it; `tabs.sendMessage` and `tabs.connect` reach
+  the page, `sender.tab` is set; `action.onClicked` without a popup;
+  context-menu items per context (page, link, selection), clicks with
+  checkbox state, update / remove; no extension items on `velocity://`
+  pages; notifications on the (fake) desktop service with the extension
+  named, click → `onClicked`, `clear()` closes; turning it off removes its
+  icon and menu items (the pin stays); nothing of a private window is
+  visible to it, and its toolbar shows nothing; after a restart the pinned
+  icon is back; Remove… from the icon menu removes it and its pin and is
+  logged; added again, it's unpinned and waiting for approval. The
+  toolbar and right-click menu are driven through developer-build-only
+  messages on velocity://extensions (`testToolbar`, `testToggleMenu`,
+  `testClickAction`, `testIconMenu`, `testIconCommand`, `testMenuItems`,
+  `testClickMenuItem`), registered only when test
+  automation is running.
 - By hand: `scripts/manual/demo_extension` (a badge with a visit count) and
   `scripts/manual/pack_crx.mjs` (signed / tampered packages); steps in
   `ROADMAP.md`, Phase 5.
 - `velocity_unittests`: `VelocityExtensionsClientTest.*` (permission-increase
-  rules, `velocity://` pages unscriptable, no allowlist/`chrome://` access)
-  and `PermissionSummaryTest.*` (plain-language descriptions, site lists,
-  what an approval covers).
+  rules, `velocity://` pages unscriptable, no allowlist/`chrome://` access),
+  `PermissionSummaryTest.*` (plain-language descriptions, site lists,
+  what an approval covers), `ContextMenusTest.*` (which items show for
+  which right-click, URL patterns, saved items),
+  `ExtensionNavigationTargetTest.*` (what extensions may open) and
+  `NotificationText.ExtensionsAreNamedLikeSites`.

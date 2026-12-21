@@ -27,4 +27,14 @@ TEST(NotificationText, EmptyPartsAndLimits) {
   EXPECT_LT(t.body.size(), kMaxNotificationBody + 20);
 }
 
+TEST(NotificationText, ExtensionsAreNamedLikeSites) {
+  NotificationText t = BuildNotificationText(u"Done <b>now</b>", u"a & b",
+                                             std::string_view("My <Ext>"));
+  EXPECT_EQ("Done <b>now</b>", t.summary);  // plain text, shown as is
+  EXPECT_EQ("a &amp; b\nMy &lt;Ext&gt;", t.body);
+  t = BuildNotificationText(u"", u"", std::string_view("My Ext"));
+  EXPECT_EQ("My Ext", t.summary);
+  EXPECT_EQ("My Ext", t.body);
+}
+
 }  // namespace velocity

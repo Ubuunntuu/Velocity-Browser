@@ -36,15 +36,21 @@ std::string Escape(std::string_view s) {
 NotificationText BuildNotificationText(std::u16string_view title,
                                        std::u16string_view body,
                                        const GURL& origin) {
+  return BuildNotificationText(title, body, origin.host());
+}
+
+NotificationText BuildNotificationText(std::u16string_view title,
+                                       std::u16string_view body,
+                                       std::string_view source) {
   NotificationText out;
   std::u16string summary = Clip(title, kMaxNotificationTitle);
   base::ReplaceChars(summary, u"\r\n\t", u" ", &summary);
   out.summary = base::UTF16ToUTF8(summary);
-  if (out.summary.empty()) out.summary = std::string(origin.host());
+  if (out.summary.empty()) out.summary = std::string(source);
   const std::string text =
       Escape(base::UTF16ToUTF8(Clip(body, kMaxNotificationBody)));
-  const std::string site = Escape(std::string(origin.host()));
-  out.body = text.empty() ? site : text + "\n" + site;
+  const std::string named = Escape(source);
+  out.body = text.empty() ? named : text + "\n" + named;
   return out;
 }
 

@@ -74,6 +74,10 @@ bool IsTestAutomationRun(const base::FilePath& user_data_dir,
              base::MakeAbsoluteFilePath(real_profile_dir);
 }
 
+bool TestAutomationStarted() {
+  return g_started;
+}
+
 void StopTestAutomation() {
   if (g_started) content::DevToolsAgentHost::StopRemoteDebuggingServer();
   g_started = false;

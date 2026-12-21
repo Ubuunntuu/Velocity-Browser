@@ -275,3 +275,28 @@
   permissions without a prompt. `scripts/manual/pack_crx.mjs` makes signed
   test packages.
 - Fixed: new tabs flashed before the new tab page drew (the previous page now stays on screen until the new one has drawn).
+- Extensions, stage 3: the APIs most extensions need. Toolbar
+  extensions button (puzzle piece, right of the shield) listing every
+  extension with on/off and "Manage extensions"; each extension's action
+  icon with its badge, title and popup (`chrome.action`); `chrome.tabs`
+  and `chrome.windows` for VELOCITY's tabs and windows (events included,
+  `tabs.sendMessage` / `tabs.connect`); `chrome.contextMenus` in a new
+  page right-click menu (link, image, editing, back/forward/reload items
+  plus extensions'); `chrome.notifications` through the desktop
+  notification service; `activeTab` granted by clicking an extension's
+  icon or menu item; the `scripting` permission (its API was there but the
+  permission wasn't). Plain-language approval text for `tabs`,
+  `contextMenus`, `notifications`, `activeTab`. Never in private windows
+  or on `velocity://` pages. e2e suite `extension_apis`.
+- Extensions toolbar works like Chrome's: extension icons are no longer on
+  the toolbar by default. The puzzle menu lists each extension with its
+  icon (click = what its toolbar icon does), an on/off switch and a pin
+  button; pinned extensions show their icon (with badge) next to it. Pins
+  are saved per profile, start off for new extensions and go away with the
+  extension. An unpinned extension's popup opens under the puzzle button.
+  Right-click on an icon or menu row: name, the extension's
+  `contextMenus` items for `action`, Pin/Unpin, Turn off, Manage extension
+  (velocity://extensions at its card), Remove… (asks first; logged).
+- Fixed (extensions): extension notifications are escaped and name the
+  extension like site notifications; an extension popup no longer crashes
+  the browser (missing web-contents observer on extension hosts).

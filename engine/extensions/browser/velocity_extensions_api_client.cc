@@ -1,5 +1,10 @@
 #include "velocity/extensions/browser/velocity_extensions_api_client.h"
 
+#include "base/strings/utf_string_conversions.h"
+#include "content/public/browser/web_contents.h"
+#include "velocity/common/velocity_urls.h"
+#include "velocity/extensions/browser/tabs_bridge.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,13 +74,23 @@ class VelocityMessagingDelegate : public extensions::MessagingDelegate {
                                                 const std::string&) override {
     return PolicyPermission::DISALLOW;
   }
+  // sender.tab for messages from a tab (content scripts, pages). Like
+  // Chrome, not scrubbed: the sender is in that page.
   std::optional<base::DictValue> MaybeGetTabInfo(
-      content::WebContents*) override {
-    return std::nullopt;
+      content::WebContents* contents) override {
+    if (!contents || tabs_bridge::TabIdOf(contents) == tabs_bridge::kNone)
+      return std::nullopt;
+    extensions::api::tabs::Tab tab = tabs_bridge::MakeTab(contents, nullptr);
+    GURL url = contents->GetLastCommittedURL();
+    InternalToVelocityURL(&url);
+    tab.url = url.spec();
+    tab.title = base::UTF16ToUTF8(contents->GetTitle());
+    return tab.ToValue();
   }
-  content::WebContents* GetWebContentsByTabId(content::BrowserContext*,
-                                              int) override {
-    return nullptr;
+  // tabs.sendMessage / tabs.connect targets.
+  content::WebContents* GetWebContentsByTabId(content::BrowserContext* context,
+                                              int tab_id) override {
+    return tabs_bridge::FindTab(context, tab_id);
   }
   std::unique_ptr<extensions::MessagePort> CreateReceiverForNativeApp(
       content::BrowserContext*,

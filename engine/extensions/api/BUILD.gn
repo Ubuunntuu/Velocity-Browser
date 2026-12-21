@@ -1,0 +1,56 @@
+# VELOCITY's own copies of extension API schemas that Chromium keeps in
+# //chrome (tabs, windows, action, contextMenus, notifications), compiled
+# the way //extensions compiles its own. Copying a schema is not patching
+# Chromium; //chrome can't be depended on. See docs/EXTENSIONS.md.
+import("//tools/json_schema_compiler/json_features.gni")
+import("//tools/json_schema_compiler/json_schema_api.gni")
+
+velocity_api_schemas = [
+  "action.json",
+  "context_menus.json",
+  "notifications.webidl",
+  "tabs.json",
+  "windows.json",
+]
+velocity_api_root_namespace = "extensions::api::%(namespace)s"
+velocity_api_include_rules = "extensions/common/api:extensions::api::%(namespace)s"
+
+group("api") {
+  public_deps = [
+    ":api_features",
+    ":generated_api_json_strings",
+    ":generated_api_types",
+    ":permission_features",
+  ]
+}
+
+generated_json_strings("generated_api_json_strings") {
+  sources = velocity_api_schemas
+  bundle_name = "Velocity"
+  root_namespace = velocity_api_root_namespace
+  schema_include_rules = velocity_api_include_rules
+  deps = [ "//extensions/common/api" ]
+  visibility = [ ":api" ]
+}
+
+generated_types("generated_api_types") {
+  sources = velocity_api_schemas
+  root_namespace = velocity_api_root_namespace
+  schema_include_rules = velocity_api_include_rules
+  deps = [ "//extensions/common/api" ]
+  visibility = [ ":api" ]
+}
+
+json_features("api_features") {
+  feature_type = "APIFeature"
+  method_name = "AddVelocityAPIFeatures"
+  sources = [ "_api_features.json" ]
+  visibility = [ ":api" ]
+}
+
+json_features("permission_features") {
+  feature_type = "PermissionFeature"
+  method_name = "AddVelocityPermissionFeatures"
+  sources = [ "_permission_features.json" ]
+  visibility = [ ":api" ]
+}

@@ -1,0 +1,25 @@
+// VELOCITY's extension APIs beyond //extensions' own (same meaning as
+// Chromium's chrome/common/extensions/api/_api_features.json entries).
+{
+  "action": {
+    "dependencies": ["manifest:action"],
+    "contexts": ["privileged_extension"]
+  },
+  "contextMenus": {
+    "dependencies": ["permission:contextMenus"],
+    "contexts": ["privileged_extension"]
+  },
+  "notifications": {
+    "dependencies": ["permission:notifications"],
+    "contexts": ["privileged_extension"]
+  },
+  "tabs": {
+    "channel": "stable",
+    "extension_types": ["extension"],
+    "contexts": ["privileged_extension"]
+  },
+  "windows": {
+    "dependencies": ["api:tabs"],
+    "contexts": ["privileged_extension"]
+  }
+}

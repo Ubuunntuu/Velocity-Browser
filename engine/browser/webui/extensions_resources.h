@@ -55,6 +55,7 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 24px 48px; }
 .card { background: #1a1c23; border: 1px solid #262934; border-radius: 12px;
         padding: 16px 18px; margin-top: 16px; }
 .card.attention { border-color: #c9a227; }
+.card.focus { border-color: #5b8def; box-shadow: 0 0 0 1px #5b8def; }
 .top { display: flex; align-items: flex-start; gap: 12px; }
 .badge { width: 36px; height: 36px; border-radius: 8px; background: #2a2e3a;
          display: grid; place-items: center; font-weight: 600;
@@ -243,7 +244,17 @@ function render(state) {
   const exts = state.extensions;
   document.getElementById('empty').hidden = exts.length > 0;
   document.getElementById('list').replaceChildren(...exts.map(card));
+  // ?id=<extension>: "Manage extension" from its toolbar icon.
+  const focus = new URLSearchParams(location.search).get('id');
+  const c = focus && [...document.querySelectorAll('.card')]
+      .find((x) => x.dataset.id === focus);
+  if (c) {
+    c.classList.add('focus');
+    if (!scrolled) c.scrollIntoView({block: 'center'});
+    scrolled = true;
+  }
 }
+let scrolled = false;
 
 async function pick(message, button) {
   button.disabled = true;

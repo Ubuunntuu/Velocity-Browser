@@ -136,6 +136,16 @@ class VelocityExtensionsBrowserClient : public extensions::ExtensionsBrowserClie
   std::string GetApplicationLocale() override;
   extensions::ExtensionManagementClient* GetExtensionManagementClient(
       content::BrowserContext* context) override;
+  // Tabs as chrome.tabs sees them (tabs_bridge.h).
+  void GetTabAndWindowIdForWebContents(content::WebContents* web_contents,
+                                       int* tab_id,
+                                       int* window_id) override;
+  bool IsValidTabId(content::BrowserContext* context,
+                    int tab_id,
+                    bool include_incognito,
+                    content::WebContents** web_contents) const override;
+  extensions::ScriptExecutor* GetScriptExecutorForTab(
+      content::WebContents& web_contents) override;
   // CrxInstaller needs both (installs of signed .crx files).
   extensions::InstallTracker* GetInstallTracker(
       content::BrowserContext* context) override;

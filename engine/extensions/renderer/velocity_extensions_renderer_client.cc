@@ -9,6 +9,7 @@
 #include "content/public/renderer/render_frame_observer.h"
 #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
 #include "services/service_manager/public/cpp/binder_registry.h"
+#include "velocity/extensions/renderer/velocity_extensions_renderer_api_provider.h"
 
 namespace velocity {
 
@@ -40,6 +41,7 @@ VelocityExtensionsRendererClient::VelocityExtensionsRendererClient() {
   ExtensionsRendererClient::Set(this);
   AddAPIProvider(
       std::make_unique<extensions::CoreExtensionsRendererAPIProvider>());
+  AddAPIProvider(std::make_unique<VelocityExtensionsRendererAPIProvider>());
 }
 
 VelocityExtensionsRendererClient::~VelocityExtensionsRendererClient() {

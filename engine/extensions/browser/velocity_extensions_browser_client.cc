@@ -29,7 +29,9 @@
 #include "url/gurl.h"
 #include "velocity/browser/velocity_browser_context.h"
 #include "velocity/extensions/browser/velocity_extension_host_delegate.h"
+#include "velocity/extensions/browser/tabs_bridge.h"
 #include "velocity/extensions/browser/velocity_extensions_api_client.h"
+#include "velocity/extensions/browser/velocity_extensions_browser_api_provider.h"
 #include "velocity/extensions/browser/velocity_extension_system.h"
 #include "velocity/extensions/browser/velocity_extension_web_contents_observer.h"
 #include "velocity/extensions/browser/velocity_runtime_api_delegate.h"
@@ -168,8 +170,34 @@ VelocityExtensionsBrowserClient::VelocityExtensionsBrowserClient()
       management_client_(std::make_unique<NoPolicyManagementClient>()) {
   AddAPIProvider(
       std::make_unique<extensions::CoreExtensionsBrowserAPIProvider>());
+  AddAPIProvider(std::make_unique<VelocityExtensionsBrowserAPIProvider>());
   // Last, so it overrides: the Web Store's private API answers "no".
   AddAPIProvider(std::make_unique<VelocityRefusedFunctionsProvider>());
+}
+
+void VelocityExtensionsBrowserClient::GetTabAndWindowIdForWebContents(
+    content::WebContents* web_contents,
+    int* tab_id,
+    int* window_id) {
+  *tab_id = tabs_bridge::TabIdOf(web_contents);
+  *window_id = tabs_bridge::WindowIdOf(tabs_bridge::WindowOf(web_contents));
+}
+
+bool VelocityExtensionsBrowserClient::IsValidTabId(
+    content::BrowserContext* context,
+    int tab_id,
+    bool include_incognito,
+    content::WebContents** web_contents) const {
+  // Private windows' tabs have no ids (extensions never run there).
+  content::WebContents* tab = tabs_bridge::FindTab(context, tab_id);
+  if (web_contents) *web_contents = tab;
+  return tab != nullptr;
+}
+
+extensions::ScriptExecutor*
+VelocityExtensionsBrowserClient::GetScriptExecutorForTab(
+    content::WebContents& web_contents) {
+  return tabs_bridge::ScriptExecutorFor(&web_contents);
 }
 
 VelocityExtensionsBrowserClient::~VelocityExtensionsBrowserClient() = default;

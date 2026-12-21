@@ -1,0 +1,22 @@
+// Permissions for VELOCITY's extension APIs (see _api_features.json).
+{
+  "contextMenus": {
+    "channel": "stable",
+    "extension_types": ["extension"]
+  },
+  "notifications": {
+    "channel": "stable",
+    "extension_types": ["extension"]
+  },
+  // chrome.scripting's API is in //extensions; only its permission is
+  // defined by Chrome.
+  "scripting": {
+    "channel": "stable",
+    "extension_types": ["extension"],
+    "min_manifest_version": 3
+  },
+  "tabs": {
+    "channel": "stable",
+    "extension_types": ["extension"]
+  }
+}

@@ -1,5 +1,10 @@
 #include "velocity/extensions/browser/extension_content_hooks.h"
 
+#include "ui/views/view.h"
+#include "velocity/browser/velocity_window.h"
+#include "velocity/extensions/browser/extensions_toolbar.h"
+#include "velocity/extensions/browser/tabs_bridge.h"
+
 #include <utility>
 
 #include "base/command_line.h"
@@ -52,10 +57,34 @@ const extensions::Extension* EnabledExtensionFor(
 
 }  // namespace
 
-void AttachToTab(content::WebContents* web_contents) {
+void AttachToTab(content::WebContents* web_contents,
+                 content::WebContents* replaces) {
   auto* client = extensions::ExtensionsBrowserClient::Get();
   if (!client || Disabled(web_contents->GetBrowserContext())) return;
   client->CreateExtensionWebContentsObserver(web_contents);
+  tabs_bridge::AttachTab(web_contents, replaces);
+}
+
+void OnWindowUpdated(VelocityWindow* window) {
+  if (!extensions::ExtensionsBrowserClient::Get() ||
+      Disabled(window->browser_context())) {
+    return;
+  }
+  tabs_bridge::OnWindowUpdated(window);
+  ExtensionsToolbar::OnWindowUpdated(window);
+}
+
+void OnWindowClosed(VelocityWindow* window) {
+  ExtensionsToolbar::OnWindowClosed(window);  // private windows too
+  if (!extensions::ExtensionsBrowserClient::Get() ||
+      Disabled(window->browser_context())) {
+    return;
+  }
+  tabs_bridge::OnWindowClosed(window);
+}
+
+std::unique_ptr<views::View> CreateToolbarItems(VelocityWindow* window) {
+  return ExtensionsToolbar::Create(window);
 }
 
 bool IsExtensionURL(const GURL& url) {

@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "VELOCITY e2e API extension",
+  "version": "1.0",
+  "description": "Exercises chrome.action, tabs, windows, contextMenus, notifications and activeTab.",
+  "permissions": [
+    "tabs",
+    "contextMenus",
+    "notifications",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png"
+  },
+  "action": {
+    "default_title": "API test",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png"
+    }
+  }
+}

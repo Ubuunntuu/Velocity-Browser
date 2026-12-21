@@ -22,6 +22,10 @@ struct NotificationText {
 NotificationText BuildNotificationText(std::u16string_view title,
                                        std::u16string_view body,
                                        const GURL& origin);
+// Same, naming `source` (e.g. an extension's name) instead of a site.
+NotificationText BuildNotificationText(std::u16string_view title,
+                                       std::u16string_view body,
+                                       std::string_view source);
 
 }  // namespace velocity
 

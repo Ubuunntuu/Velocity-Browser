@@ -24,6 +24,10 @@ void StopTestAutomation();
 bool IsTestAutomationRun(const base::FilePath& user_data_dir,
                          const base::FilePath& real_profile_dir);
 
+// Whether the automation port was started (a test run with a throwaway
+// profile). Cheap: safe on the UI thread at any time.
+bool TestAutomationStarted();
+
 }  // namespace velocity
 
 #endif  // VELOCITY_BROWSER_TEST_AUTOMATION_H_

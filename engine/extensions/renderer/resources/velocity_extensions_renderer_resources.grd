@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JS bindings for VELOCITY's own extension APIs (engine/extensions/api).
+     Resource ids are fixed here (not in Chromium's resource_ids file, which
+     //velocity doesn't change); velocity_unittests checks they don't clash. -->
+<grit latest_public_release="0" current_release="1">
+  <outputs>
+    <output filename="grit/velocity_extensions_renderer_resources.h" type="rc_header">
+      <emit emit_type='prepend'></emit>
+    </output>
+    <output filename="velocity_extensions_renderer_resources.pak" type="data_package" />
+  </outputs>
+  <release seq="1">
+    <includes first_id="63900">
+      <include name="IDR_VELOCITY_ACTION_CUSTOM_BINDINGS_JS" file="action_custom_bindings.js" type="BINDATA" />
+    </includes>
+  </release>
+</grit>

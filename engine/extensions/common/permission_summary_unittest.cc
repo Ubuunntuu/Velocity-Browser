@@ -45,6 +45,28 @@ TEST_F(PermissionSummaryTest, KnownAndUnknownApisInPlainLanguage) {
             "Use the \"frobnicate\" feature");
 }
 
+TEST_F(PermissionSummaryTest, Stage3ApisInPlainLanguage) {
+  for (const char* name : {"tabs", "contextMenus", "notifications",
+                           "activeTab"}) {
+    EXPECT_EQ(DescribeApiPermission(name).find("Use the \""),
+              std::string::npos)
+        << name;
+  }
+  EXPECT_EQ(DescribeApiPermission("tabs"),
+            "See the address and title of every open tab");
+}
+
+TEST_F(PermissionSummaryTest, TabsPermissionIsListed) {
+  PermissionSummary s = Summarize(
+      Perms({APIPermissionID::kTab, APIPermissionID::kContextMenus,
+             APIPermissionID::kNotifications, APIPermissionID::kScripting},
+            {}),
+      {});
+  ASSERT_EQ(s.abilities.size(), 4u);
+  for (const auto& a : s.abilities)
+    EXPECT_EQ(a.find("Use the \""), std::string::npos) << a;
+}
+
 TEST_F(PermissionSummaryTest, AllUrlsMeansEveryWebsite) {
   PermissionSummary s =
       Summarize(Perms({APIPermissionID::kStorage}, {"<all_urls>"}), {});

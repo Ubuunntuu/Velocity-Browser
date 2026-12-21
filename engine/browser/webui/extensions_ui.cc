@@ -34,6 +34,9 @@
 #include "ui/shell_dialogs/selected_file_info.h"
 #include "velocity/browser/test_automation.h"
 #include "velocity/browser/webui/extensions_resources.h"
+#include "velocity/extensions/browser/api/context_menus_api.h"
+#include "velocity/extensions/browser/extensions_toolbar.h"
+#include "velocity/extensions/browser/tabs_bridge.h"
 #include "velocity/extensions/browser/velocity_extension_system.h"
 
 namespace velocity {
@@ -59,6 +62,20 @@ class ExtensionsHandler : public content::WebUIMessageHandler,
     Register("reload", &ExtensionsHandler::HandleReload);
     Register("loadUnpacked", &ExtensionsHandler::HandleLoadUnpacked);
     Register("installCrx", &ExtensionsHandler::HandleInstallCrx);
+#if defined(VELOCITY_TEST_AUTOMATION)
+    // e2e only (developer builds, test runs): the toolbar and right-click
+    // menu are native UI a script can't click.
+    if (TestAutomationStarted()) {
+      Register("testToolbar", &ExtensionsHandler::HandleTestToolbar);
+      Register("testClickAction", &ExtensionsHandler::HandleTestClickAction);
+      Register("testIconMenu", &ExtensionsHandler::HandleTestIconMenu);
+      Register("testToggleMenu", &ExtensionsHandler::HandleTestToggleMenu);
+      Register("testIconCommand", &ExtensionsHandler::HandleTestIconCommand);
+      Register("testMenuItems", &ExtensionsHandler::HandleTestMenuItems);
+      Register("testClickMenuItem",
+               &ExtensionsHandler::HandleTestClickMenuItem);
+    }
+#endif
   }
 
   void OnJavascriptAllowed() override {
@@ -246,6 +263,131 @@ class ExtensionsHandler : public content::WebUIMessageHandler,
     }
     Resolve(callback_id, std::move(out));
   }
+
+#if defined(VELOCITY_TEST_AUTOMATION)
+  // Window `id` as chrome.windows sees it (0 = last focused).
+  VelocityWindow* TestWindow(const base::Value& id) {
+    if (id.is_int() && id.GetInt() > 0)
+      return tabs_bridge::FindWindow(context(), id.GetInt());
+    return tabs_bridge::LastFocusedWindow(context());
+  }
+  // args: [callbackId, windowId] -> {items}
+  void HandleTestToolbar(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string()) return;
+    AllowJavascript();
+    base::DictValue out;
+    if (VelocityWindow* w = TestWindow(args[1]))
+      out = ExtensionsToolbar::Describe(w);
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // args: [callbackId, windowId, extensionId] -> {items: the right-click
+  // menu of its icon}
+  void HandleTestIconMenu(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[2].is_string())
+      return;
+    AllowJavascript();
+    base::DictValue out;
+    if (VelocityWindow* w = TestWindow(args[1])) {
+      out.Set("items",
+              ExtensionsToolbar::DescribeIconMenu(w, args[2].GetString()));
+    }
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // args: [callbackId, windowId] -> {}: opens or closes the puzzle menu.
+  void HandleTestToggleMenu(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string()) return;
+    AllowJavascript();
+    if (VelocityWindow* w = TestWindow(args[1]))
+      ExtensionsToolbar::ToggleMenuForTesting(w);
+    Resolve(args[0].GetString(), base::DictValue());
+  }
+  // args: [callbackId, windowId, extensionId, command] -> {ok}
+  void HandleTestIconCommand(const base::ListValue& args) {
+    if (args.size() != 4 || !args[0].is_string() || !args[2].is_string() ||
+        !args[3].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    VelocityWindow* w = TestWindow(args[1]);
+    base::DictValue out;
+    out.Set("ok", w && ExtensionsToolbar::RunIconMenuCommandForTesting(
+                           w, args[2].GetString(), args[3].GetString()));
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // args: [callbackId, windowId, extensionId] -> {ok}
+  void HandleTestClickAction(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[2].is_string())
+      return;
+    AllowJavascript();
+    VelocityWindow* w = TestWindow(args[1]);
+    base::DictValue out;
+    out.Set("ok", w && ExtensionsToolbar::ExecuteAction(w, args[2].GetString()));
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // A right-click on tab `tabId`: {linkUrl, srcUrl, mediaType, selection,
+  // editable, frameUrl}.
+  MenuContext TestMenuContext(content::WebContents* tab,
+                              const base::Value& spec) {
+    MenuContext c;
+    c.page_url = tab->GetLastCommittedURL();
+    if (!spec.is_dict()) return c;
+    const base::DictValue& d = spec.GetDict();
+    auto url = [&](const char* key) {
+      const std::string* s = d.FindString(key);
+      return s ? GURL(*s) : GURL();
+    };
+    c.link_url = url("linkUrl");
+    c.src_url = url("srcUrl");
+    c.frame_url = url("frameUrl");
+    if (const std::string* s = d.FindString("mediaType")) c.media_type = *s;
+    if (const std::string* s = d.FindString("selection")) c.selection_text = *s;
+    c.editable = d.FindBool("editable").value_or(false);
+    return c;
+  }
+  // args: [callbackId, tabId, spec] -> {items: [{extensionId, id, title,
+  // type, checked, parentId}]}
+  void HandleTestMenuItems(const base::ListValue& args) {
+    if (args.size() != 3 || !args[0].is_string() || !args[1].is_int()) return;
+    AllowJavascript();
+    base::ListValue items;
+    if (content::WebContents* tab =
+            tabs_bridge::FindTab(context(), args[1].GetInt())) {
+      for (const ExtensionMenuItem& item :
+           MenuItemsFor(tab, TestMenuContext(tab, args[2]))) {
+        base::DictValue d = item.ToValue();
+        d.Set("extensionId", item.extension_id);
+        items.Append(std::move(d));
+      }
+    }
+    base::DictValue out;
+    out.Set("items", std::move(items));
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // args: [callbackId, tabId, spec, extensionId, itemId] -> {ok}
+  void HandleTestClickMenuItem(const base::ListValue& args) {
+    if (args.size() != 5 || !args[0].is_string() || !args[1].is_int() ||
+        !args[3].is_string() || !args[4].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    bool ok = false;
+    if (content::WebContents* tab =
+            tabs_bridge::FindTab(context(), args[1].GetInt())) {
+      const MenuContext c = TestMenuContext(tab, args[2]);
+      for (const ExtensionMenuItem& item : MenuItemsFor(tab, c)) {
+        if (item.extension_id == args[3].GetString() &&
+            item.id == args[4].GetString()) {
+          OnMenuItemClicked(tab, c, item);
+          ok = true;
+          break;
+        }
+      }
+    }
+    base::DictValue out;
+    out.Set("ok", ok);
+    Resolve(args[0].GetString(), std::move(out));
+  }
+#endif
 
   void Resolve(const std::string& callback_id, base::DictValue value) {
     if (!IsJavascriptAllowed()) return;

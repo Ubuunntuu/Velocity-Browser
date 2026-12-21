@@ -109,7 +109,7 @@ warning.
   only in developer builds: it's compiled out of official/release builds
   (`VELOCITY_TEST_AUTOMATION`).
 
-### Extensions (stages 1–2: unpacked and signed extensions, approval)
+### Extensions (stages 1–3: unpacked and signed extensions, approval, browser APIs)
 
 Design and file map: `docs/EXTENSIONS.md`. New attack surface and how it's
 bounded:
@@ -139,7 +139,7 @@ bounded:
   storage crosses into a private window.
 - **Devices and the computer:** camera/microphone requests from extension
   pages are refused; native messaging (extensions talking to programs on
-  the computer) is refused; extension pages can't open tabs yet.
+  the computer) is refused.
 - **Chrome Web Store:** `chromewebstore.google.com` pages get the store's
   private API from `//extensions`; every `webstorePrivate.*` function is
   replaced with one that answers "not supported", so the store can't start
@@ -172,6 +172,42 @@ bounded:
 - **Local files:** no extension gets `file://` access (Chromium gives it
   to unpacked extensions by default; VELOCITY turns it off and has no
   switch to turn it on).
+- **Browser APIs (stage 3):** `tabs`, `windows`, `action`,
+  `contextMenus`, `notifications` are VELOCITY's own code under
+  `engine/extensions/` (schemas copied from Chrome, functions written
+  against `VelocityWindow`). What they could leak or do, and the limits:
+  - *Tab addresses and titles* only with the `tabs` permission or access
+    to that site (otherwise stripped from tab objects and events, and
+    `tabs.query` can't filter on them), as in Chrome. Private windows and
+    their tabs are never visible: they don't exist for any extension API.
+  - *Opening things:* `tabs.create` / `tabs.update` / `windows.create` /
+    opener tabs from extension pages accept only http(s), `about:blank` and
+    the extension's own pages: no `velocity://`, `chrome://`, `file://`,
+    `javascript:`, `data:` or other extensions' pages. `windows.create`
+    can't open a private window. `action.setPopup` takes only the
+    extension's own pages.
+  - *activeTab:* clicking an extension's icon or one of its menu items
+    grants it the current page until that tab navigates (Chromium's
+    `ActiveTabPermissionGranter`); `velocity://` pages stay unscriptable
+    even then.
+  - *Right-click menu:* extension items appear only on http(s) pages in
+    regular windows; titles are shown as plain text (no markup), capped,
+    1000 items per extension. Clicking one tells only that extension.
+  - *Notifications:* shown through the same desktop service as sites',
+    text escaped (KDE renders some HTML) and capped, the extension's name
+    always on the last line (an extension can't pose as another app or a
+    site); icons only from the extension's own files or `data:` URLs (no
+    network fetch), at most 1 MB, decoded in a sandboxed utility process;
+    at most 100 at once per extension.
+  - *Toolbar:* an extension shows an icon only once it's on and the user
+    pinned it (nothing an extension can do pins itself); its popup is its
+    own page in its own (extension) process, at most 800×600, anchored to
+    VELOCITY's own button. Its `action` right-click items sit below its
+    name, apart from VELOCITY's own entries (Turn off, Remove…), and are
+    escaped (no keyboard-shortcut markers). Remove… from the icon menu
+    asks first and is logged like removal on velocity://extensions.
+  - *Messaging into tabs* (`tabs.sendMessage` / `connect`) reaches only
+    content scripts of that extension (Chromium's messaging checks).
 - **Audit:** installs (folder / signed package), refusals, approvals (with
   the access approved), turn-offs, removals and "asks for more access"
   are in the security log (velocity://security), name + short detail only.
