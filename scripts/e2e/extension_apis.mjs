@@ -112,7 +112,7 @@ async function waitEvent(cdp, pred, what, ms = 10000) {
 
 // velocity://extensions (the manager tab).
 async function openManager(tab) {
-  if (!(await tab.url()).startsWith('chrome://extensions')) await tab.go('velocity://extensions');
+  if (!/^(chrome|velocity):\/\/extensions/.test(await tab.url())) await tab.go('velocity://extensions');
   await until(() => tab.eval(`!!document.getElementById('list')`), 10000, 'extensions page');
 }
 const cards = (tab) => tab.eval(`[...document.querySelectorAll('.card')].map((c) =>
@@ -420,7 +420,7 @@ try {
   await check('"Manage extension" opens velocity://extensions at its card', async () => {
     expect(await iconCommand(tab, extId, 'manage'), 'manage refused');
     const t = await until(async () => (await targets(cdp)).find((x) => x.type === 'page' &&
-        x.url === `chrome://extensions/?id=${extId}`), 5000, 'manager tab');
+        x.url.replace(/^velocity:/, 'chrome:') === `chrome://extensions/?id=${extId}`), 5000, 'manager tab');
     const focused = await until(() => evalIn(cdp, t.targetId,
         `document.querySelector('.card.focus')?.dataset.id`), 10000, 'focused card');
     expect(focused === extId, `focused ${focused}`);

@@ -56,6 +56,7 @@
 #include "velocity/browser/webui/not_secure_ui.h"
 #include "velocity/browser/webui/new_tab_ui.h"
 #include "velocity/browser/webui/extensions_ui.h"
+#include "velocity/browser/webui/store_ui.h"
 #include "velocity/browser/webui/site_data_ui.h"
 #include "velocity/browser/webui/performance_ui.h"
 #include "velocity/browser/webui/settings_ui.h"
@@ -117,6 +118,8 @@ int VelocityBrowserMainParts::PreMainMessageLoopRun() {
       std::make_unique<SiteDataUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<ExtensionsUIConfig>());
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(
+      std::make_unique<StoreUIConfig>());
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<NewTabUIConfig>());
   base::FilePath home;

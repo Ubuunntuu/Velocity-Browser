@@ -155,7 +155,8 @@ try {
     const popup = await tab.eval(`(() => { try { const w = window.open('chrome://settings/'); return w ? 'opened' : 'blocked'; } catch (e) { return 'blocked'; } })()`);
     await sleep(1000);
     const {targetInfos} = await cdp.send('Target.getTargets');
-    expect(!targetInfos.some((t) => t.url.startsWith('chrome://settings')), `settings reachable (window.open: ${popup})`);
+    // Pages report as velocity://… (what the address bar shows): check both.
+    expect(!targetInfos.some((t) => /^(chrome|velocity):\/\/settings/.test(t.url)), `settings reachable (window.open: ${popup})`);
     return 'navigation, iframe and window.open to chrome:// refused';
   });
 

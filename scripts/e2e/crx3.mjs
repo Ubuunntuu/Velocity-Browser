@@ -54,9 +54,14 @@ export function zipDir(dir) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-// Returns {crx: Buffer, id} for the extension in `dir`, signed with a new key.
-export function buildCrx(dir) {
-  const {publicKey, privateKey} = crypto.generateKeyPairSync('rsa', {modulusLength: 2048});
+// Returns {crx: Buffer, id} for the extension in `dir`, signed with a new
+// key, or with `keys` ({publicKey, privateKey} from newKeys()) so several
+// versions share one id.
+export function newKeys() {
+  return crypto.generateKeyPairSync('rsa', {modulusLength: 2048});
+}
+export function buildCrx(dir, keys = newKeys()) {
+  const {publicKey, privateKey} = keys;
   const spki = publicKey.export({type: 'spki', format: 'der'});
   const crxId = crypto.createHash('sha256').update(spki).digest().subarray(0, 16);
   const id = [...crxId.toString('hex')]

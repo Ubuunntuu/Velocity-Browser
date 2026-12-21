@@ -139,6 +139,7 @@ const EVENTS = {
   extension_approved: (e) => ['You turned on an extension' + (e.detail ? ' (access: ' + e.detail + ')' : ''), false],
   extension_turned_off: () => ['You turned off an extension', false],
   extension_removed: () => ['Extension removed', false],
+  extension_updated: (e) => ['Extension updated' + (e.detail ? ' (' + e.detail + ')' : ''), false],
   extension_needs_approval: (e) => ['An extension asks for more access and was turned off' + (e.detail ? ' (' + e.detail + ')' : ''), true],
 };
 

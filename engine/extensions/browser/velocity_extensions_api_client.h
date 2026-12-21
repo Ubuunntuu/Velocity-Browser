@@ -27,6 +27,10 @@ class VelocityExtensionsAPIClient : public extensions::ExtensionsAPIClient {
       override;
   // chrome.runtime messaging (required: //extensions checks it exists).
   extensions::MessagingDelegate* GetMessagingDelegate() override;
+  // Read-only: enough for chrome.management's events not to crash (its
+  // functions are refused by VelocityRefusedFunctionsProvider).
+  extensions::ManagementAPIDelegate* CreateManagementAPIDelegate()
+      const override;
 
  private:
   std::unique_ptr<extensions::MessagingDelegate> messaging_delegate_;

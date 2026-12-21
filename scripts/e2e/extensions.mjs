@@ -92,7 +92,7 @@ const dataset = (tab) => tab.eval(`({...document.documentElement.dataset})`);
 // velocity://extensions helpers.
 const PAGE_EXT = 'velocity://extensions';
 async function openManager(tab) {
-  if (!(await tab.url()).startsWith('chrome://extensions')) await tab.go(PAGE_EXT);
+  if (!/^(chrome|velocity):\/\/extensions/.test(await tab.url())) await tab.go(PAGE_EXT);
   await until(() => tab.eval(`!!document.getElementById('list')`), 10000, 'extensions page');
 }
 const cards = (tab) => tab.eval(`[...document.querySelectorAll('.card')].map((c) =>

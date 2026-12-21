@@ -17,7 +17,7 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | 2 | Browser functionality | ✅ Complete: built, tested and confirmed by hand |
 | 3 | Performance | ✅ Complete: built, tested and confirmed by hand |
 | 4 | Privacy | ✅ Complete: built, tested and confirmed by hand |
-| 5 | Security | 🟡 Mostly built (extensions stages 1–3 done; store next) |
+| 5 | Security | 🟡 Mostly built (extensions stages 1–3 done; store built, waiting for your check) |
 | 5.5 | Right-click menus | ⬜ Not started (a basic page menu exists since extensions stage 3) |
 | 6 | Gaming | ⬜ Not started |
 | 7 | Polish | ⬜ Not started |
@@ -120,6 +120,7 @@ the readable overview. Status as of 2026-12-15 (your hands-on results included).
 | Extension support (foundation) | ✅ | Extensions you load from a folder run: their scripts on web pages, their background worker, their storage and messaging. Never on VELOCITY's own pages or in private windows. Managed on velocity://extensions since stage 2 |
 | Extension auditing | ✅ | velocity://extensions: see what each extension can read and change, in plain words, before it runs. New extensions stay off until you approve them, and an update that wants more is turned off until you approve again. Add one from a folder or a signed .crx file (tampered files are refused). Every install, approval, removal and refusal is in the security center. Try it: steps in ROADMAP.md, Phase 5 |
 | Extension features (toolbar, tabs, right-click, notifications) | ✅ | A puzzle-piece button lists your extensions with on/off. Each extension can have its own toolbar icon with a badge and a popup, see and open tabs and windows, add items to a new right-click menu on pages, and show desktop notifications that name it. It can read the current page only after you click it (or ask for that site up front). Still never on VELOCITY's own pages or in private windows. Try it: steps in ROADMAP.md, Phase 5 |
+| Extension store (Chrome Web Store) | 🟡 | velocity://store (from "Get extensions" in the puzzle menu): search opens the Chrome Web Store; on an extension's store page, **Add to VELOCITY** in the toolbar adds it, or paste its store link. Only packages signed by the Chrome Web Store and its developer, downloaded from Google without your cookies, are accepted; they stay off until you approve them. Extensions from the store update themselves; one that wants more access is turned off until you approve again. Everything is in the security center. Try it: steps in ROADMAP.md, Phase 5 |
 
 ## Phase 5.5: Right-click menus ⬜
 
@@ -139,7 +140,7 @@ and adds the rest.
 | Address bar menu | ⬜ | Undo, Cut, Copy, Paste, Paste and go, Select all, Copy link without trackers |
 | Bookmarks menu | ⬜ | Open in new tab / new window / private window, Edit, Delete, Add bookmark, Add folder, Show bookmarks bar |
 | Back / Forward buttons | ⬜ | Right-click (or hold) shows the tab's history to jump back several pages |
-| Extension icons | 🟡 | Pin/Unpin, Turn off, Manage, Remove… (built with extension pinning; waiting for your test) |
+| Extension icons | ✅ | Pin/Unpin, Turn off, Manage, Remove… (built with extension pinning; confirmed by you) |
 | Keyboard & accessibility | ⬜ | Menu key and Shift+F10 open the menu; screen readers can use every menu |
 
 Rules: no extension items on VELOCITY's own pages or in private windows;

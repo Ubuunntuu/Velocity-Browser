@@ -2,6 +2,8 @@
 #define VELOCITY_EXTENSIONS_BROWSER_VELOCITY_EXTENSION_SYSTEM_H_
 
 #include <memory>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "base/files/file_path.h"
@@ -12,6 +14,7 @@
 #include "base/no_destructor.h"
 #include "base/one_shot_event.h"
 #include "base/values.h"
+#include "components/crx_file/crx_verifier.h"
 #include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_system.h"
@@ -30,6 +33,8 @@ class InstallTracker;
 }
 
 namespace velocity {
+
+class WebStore;
 
 // One profile's extension system: owns the stores and managers //extensions
 // expects and loads the profile's installed extensions at startup.
@@ -66,6 +71,21 @@ class VelocityExtensionSystem : public extensions::ExtensionSystem,
   // the installer); it's unpacked in a sandboxed utility process and
   // installed turned off until approved. Refusals go to the security log.
   void InstallCrx(const base::FilePath& crx, LoadCallback done);
+
+  // Installs a package from a store (web_store.*), already checked there;
+  // the installer checks it again with `format` and that it is `id`.
+  // Records `source` (e.g. web_store::kChromeWebStore) so it's updated
+  // from there. New: turned off until approved. Update: stays as it was,
+  // unless it asks for more (then off until re-approved).
+  void InstallFromStore(const base::FilePath& crx,
+                        const extensions::ExtensionId& id,
+                        const std::string& source,
+                        crx_file::VerifierFormat format,
+                        LoadCallback done);
+  // The store `id` was installed from; "" for folders and .crx files.
+  std::string StoreOf(const extensions::ExtensionId& id) const;
+  // Store installs and updates (null in private profiles / before init).
+  WebStore* web_store() { return web_store_.get(); }
 
   // velocity://extensions actions. Each returns false if `id` isn't an
   // installed extension (or the action doesn't apply).
@@ -177,6 +197,8 @@ class VelocityExtensionSystem : public extensions::ExtensionSystem,
   std::unique_ptr<extensions::InstallTracker> install_tracker_;
   std::unique_ptr<extensions::InstallStageTracker> install_stage_tracker_;
   std::unique_ptr<extensions::Blocklist> blocklist_;
+  std::unique_ptr<WebStore> web_store_;
+  std::set<extensions::ExtensionId> store_installs_;  // in progress
   base::OneShotEvent ready_;
   bool initialized_ = false;
   base::WeakPtrFactory<VelocityExtensionSystem> weak_factory_{this};

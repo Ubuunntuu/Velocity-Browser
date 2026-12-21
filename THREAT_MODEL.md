@@ -208,6 +208,19 @@ bounded:
     asks first and is logged like removal on velocity://extensions.
   - *Messaging into tabs* (`tabs.sendMessage` / `connect`) reaches only
     content scripts of that extension (Chromium's messaging checks).
+  - *Chrome Web Store installs and updates (stage 4):* only on the user's
+    click ("Add to VELOCITY" is browser UI the store page can't reach; no
+    `webstorePrivate`) or a pasted link. The update server's XML answer is
+    parsed in the sandboxed data decoder; packages only from Google's
+    hosts over https (final URL checked), ≤256 MB, sha256 as announced,
+    CRX3 with the developer's signature *and* the Web Store's publisher
+    signature, id exactly the one asked for, then the sandboxed unpacker.
+    Requests carry no cookies (id, version and Chromium version only).
+    Installed off; updates asking for more access turned off until
+    re-approved. Only extensions VELOCITY itself added from the store are
+    updated from it (not any extension whose manifest names Google's
+    update URL). The local stand-in store for tests is honoured only in
+    developer builds, for throwaway test profiles and loopback addresses.
 - **Audit:** installs (folder / signed package), refusals, approvals (with
   the access approved), turn-offs, removals and "asks for more access"
   are in the security log (velocity://security), name + short detail only.

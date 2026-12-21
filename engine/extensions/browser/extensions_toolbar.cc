@@ -58,6 +58,7 @@
 #include "velocity/extensions/browser/page_context_menu.h"
 #include "velocity/extensions/browser/tabs_bridge.h"
 #include "velocity/extensions/browser/velocity_extension_system.h"
+#include "velocity/extensions/browser/web_store.h"
 
 namespace velocity {
 
@@ -476,6 +477,11 @@ class ExtensionsMenuView : public views::View,
       for (const Extension* e : all) AddRow(context, *e);
       AddChildView(std::make_unique<views::Separator>())
           ->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 0)));
+      auto* get = AddChildView(style::MakeTextButton(
+          base::BindRepeating(&ExtensionsMenuView::OpenStore,
+                              base::Unretained(this)),
+          u"Get extensions"));
+      get->SetHorizontalAlignment(gfx::ALIGN_LEFT);
       auto* manage = AddChildView(style::MakeTextButton(
           base::BindRepeating(&ExtensionsMenuView::OpenManager,
                               base::Unretained(this)),
@@ -622,6 +628,11 @@ class ExtensionsMenuView : public views::View,
     if (GetWidget()) GetWidget()->Close();
     if (toolbar) toolbar->OpenManager();
   }
+  void OpenStore() {
+    base::WeakPtr<ExtensionsToolbar> toolbar = toolbar_;
+    if (GetWidget()) GetWidget()->Close();
+    if (toolbar) toolbar->OpenStore();
+  }
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
@@ -677,6 +688,11 @@ ExtensionsToolbar::ExtensionsToolbar(VelocityWindow* window,
     : window_(window), context_(context) {
   SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal));
+  add_button_ = AddChildView(style::MakeTextButton(
+      base::BindRepeating(&ExtensionsToolbar::AddFromStorePage,
+                          base::Unretained(this)),
+      u"Add to VELOCITY"));
+  add_button_->SetVisible(false);
   items_view_ = AddChildView(std::make_unique<views::View>());
   items_view_->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal));
@@ -686,6 +702,10 @@ ExtensionsToolbar::ExtensionsToolbar(VelocityWindow* window,
   Toolbars().insert(this);
   if (context_) {
     registry_observation_.Observe(extensions::ExtensionRegistry::Get(context_));
+    if (WebStore* store = SystemFor(context_)->web_store()) {
+      store_subscription_ = store->Subscribe(base::BindRepeating(
+          &ExtensionsToolbar::UpdateAddButton, base::Unretained(this)));
+    }
     Rebuild();
   }
 }
@@ -715,6 +735,7 @@ void ExtensionsToolbar::OnWindowClosed(VelocityWindow* window) {
     t->registry_observation_.Reset();
     t->items_.clear();
     t->icon_menu_.reset();
+    t->store_subscription_ = {};
     t->window_ = nullptr;
     t->context_ = nullptr;
   }
@@ -796,6 +817,7 @@ void ExtensionsToolbar::RefreshMenu() {
 }
 
 void ExtensionsToolbar::Refresh() {
+  UpdateAddButton();
   if (!context_) return;
   const int tab = ActiveTabId();
   for (auto& item : items_) {
@@ -919,6 +941,12 @@ base::DictValue ExtensionsToolbar::Describe(VelocityWindow* window) {
       menu.Append(std::move(d));
     }
     out.Set("popupAnchor", t->popup_anchor_);
+    base::DictValue add;
+    add.Set("visible", t->add_button_->GetVisible());
+    add.Set("enabled", t->add_button_->GetEnabled());
+    add.Set("label", t->add_button_->GetText());
+    add.Set("id", t->add_id_);
+    out.Set("addButton", std::move(add));
     out.Set("menuOpen", t->menu_ && t->menu_->GetWidget()
                             ? static_cast<int>(t->menu_->row_count())
                             : -1);
@@ -1071,12 +1099,67 @@ void ExtensionsToolbar::AskRemove(const extensions::ExtensionId& id) {
       ->Show();
 }
 
+void ExtensionsToolbar::UpdateAddButton() {
+  add_id_.clear();
+  WebStore* store = context_ ? SystemFor(context_)->web_store() : nullptr;
+  content::WebContents* tab =
+      window_ ? window_->tab_at(window_->active_tab_index()) : nullptr;
+  if (store && tab) {
+    if (auto id = web_store::IdFromStoreUrl(tab->GetLastCommittedURL(),
+                                            WebStore::TestOrigin())) {
+      add_id_ = *id;
+    }
+  }
+  const bool was_visible = add_button_->GetVisible();
+  add_button_->SetVisible(!add_id_.empty());
+  if (!add_id_.empty()) {
+    const bool installed =
+        extensions::ExtensionRegistry::Get(context_)->GetInstalledExtension(
+            add_id_);
+    const bool busy = store->Busy(add_id_);
+    add_button_->SetText(busy        ? u"Adding…"
+                         : installed ? u"In VELOCITY"
+                                     : u"Add to VELOCITY");
+    add_button_->SetEnabled(!busy && !installed);
+    add_button_->SetTooltipText(
+        installed ? u"Already added: manage it in the extensions menu"
+                  : u"Add this extension from the Chrome Web Store. It stays "
+                    u"off until you approve it.");
+  }
+  if (was_visible != add_button_->GetVisible()) InvalidateLayout();
+}
+
+void ExtensionsToolbar::AddFromStorePage() {
+  if (add_id_.empty() || !context_) return;
+  WebStore* store = SystemFor(context_)->web_store();
+  if (!store) return;
+  const extensions::ExtensionId id = add_id_;
+  store->Install(id);
+  OpenStore(id);  // shows the progress, then the approval screen
+}
+
+// static
+bool ExtensionsToolbar::ClickAddForTesting(VelocityWindow* window) {
+  ExtensionsToolbar* t = For(window);
+  if (!t || !t->add_button_->GetVisible() || !t->add_button_->GetEnabled())
+    return false;
+  t->AddFromStorePage();
+  return true;
+}
+
+void ExtensionsToolbar::OpenStore(const extensions::ExtensionId& focus) {
+  if (!window_) return;
+  window_->OpenTabForExtension(
+      GURL(focus.empty() ? "velocity://store/" : "velocity://store/?id=" + focus),
+      window_->tab_count(), /*active=*/true);
+}
+
 void ExtensionsToolbar::OpenManager(const extensions::ExtensionId& focus) {
   if (!window_) return;
   // ?id= scrolls velocity://extensions to that extension's card.
   window_->OpenTabForExtension(
-      GURL(focus.empty() ? "chrome://extensions/"
-                         : "chrome://extensions/?id=" + focus),
+      GURL(focus.empty() ? "velocity://extensions/"
+                         : "velocity://extensions/?id=" + focus),
       window_->tab_count(), /*active=*/true);
 }
 
@@ -1090,6 +1173,7 @@ void ExtensionsToolbar::OnShutdown(extensions::ExtensionRegistry*) {
   registry_observation_.Reset();
   items_.clear();
   icon_menu_.reset();
+  store_subscription_ = {};
   context_ = nullptr;
 }
 
@@ -1104,6 +1188,7 @@ void ExtensionsToolbar::OnExtensionUnloaded(
 void ExtensionsToolbar::OnExtensionInstalled(content::BrowserContext*,
                                              const Extension*,
                                              bool) {
+  UpdateAddButton();
   RefreshMenu();
 }
 
@@ -1111,6 +1196,7 @@ void ExtensionsToolbar::OnExtensionUninstalled(
     content::BrowserContext*,
     const Extension*,
     extensions::UninstallReason) {
+  UpdateAddButton();
   RefreshMenu();
 }
 

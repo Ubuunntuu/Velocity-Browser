@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
@@ -21,6 +22,7 @@ class BrowserContext;
 
 namespace views {
 class ImageButton;
+class LabelButton;
 }  // namespace views
 
 // The toolbar's extension area, next to the tracker-blocking shield (works
@@ -38,6 +40,11 @@ class ImageButton;
 // - right-clicking an icon or a menu row: the extension's name, its
 //   chrome.contextMenus items for contexts ["action"], Pin/Unpin, Turn
 //   off, Manage extension, Remove… (asks first).
+// - "Add to VELOCITY" (stage 4) left of the icons while the active tab is
+//   an extension's Chrome Web Store page: adds it through
+//   web_store.* and opens velocity://store to show the progress, which
+//   then moves on to the approval screen. The puzzle menu's "Get
+//   extensions" opens velocity://store.
 // Private windows only get the button, which says extensions don't run
 // there.
 namespace velocity {
@@ -79,7 +86,8 @@ class ExtensionsToolbar : public views::View,
   // {items: the toolbar's icons [{id, title, badge, visible, hasIcon,
   //  popup}], menu: the puzzle menu's rows [{id, name, state, pinned,
   //  canPin, hasAction}], popupAnchor: "icon" | "menu" | "", menuOpen:
-  //  rows in the open puzzle menu, or -1}.
+  //  rows in the open puzzle menu, or -1, addButton: {visible, enabled,
+  //  label, id}}.
   static base::DictValue Describe(VelocityWindow* window);
   // The right-click menu of `extension_id`'s icon: [{command, label,
   // enabled, checked}] (command: "pin", "unpin", "turnOff", "turnOn",
@@ -97,6 +105,8 @@ class ExtensionsToolbar : public views::View,
   // Opens (or, if open, closes) the puzzle menu, as a click on the button
   // does.
   static void ToggleMenuForTesting(VelocityWindow* window);
+  // Clicks "Add to VELOCITY" (false if it isn't shown or is disabled).
+  static bool ClickAddForTesting(VelocityWindow* window);
 
   ExtensionsToolbar(VelocityWindow* window, content::BrowserContext* context);
   ~ExtensionsToolbar() override;
@@ -114,6 +124,10 @@ class ExtensionsToolbar : public views::View,
   int ActiveTabId() const;
   void ShowMenu();
   void OpenManager(const extensions::ExtensionId& focus = {});
+  void OpenStore(const extensions::ExtensionId& focus = {});
+  // "Add to VELOCITY": shown for the active tab's store page (Refresh()).
+  void UpdateAddButton();
+  void AddFromStorePage();
   // On/off from the menu's switch or the icon menu.
   void SetOn(const extensions::ExtensionId& id, bool on);
   void ShowIconMenu(const extensions::ExtensionId& id,
@@ -146,6 +160,9 @@ class ExtensionsToolbar : public views::View,
   raw_ptr<content::BrowserContext> context_;  // null in private windows
   raw_ptr<views::View> items_view_ = nullptr;
   raw_ptr<views::ImageButton> menu_button_ = nullptr;
+  raw_ptr<views::LabelButton> add_button_ = nullptr;
+  extensions::ExtensionId add_id_;  // the store page's extension
+  base::CallbackListSubscription store_subscription_;
   std::vector<std::unique_ptr<Item>> items_;
   base::WeakPtr<ExtensionsMenuView> menu_;  // the open puzzle menu
   std::unique_ptr<IconMenu> icon_menu_;

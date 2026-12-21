@@ -70,6 +70,7 @@ class ExtensionsHandler : public content::WebUIMessageHandler,
       Register("testClickAction", &ExtensionsHandler::HandleTestClickAction);
       Register("testIconMenu", &ExtensionsHandler::HandleTestIconMenu);
       Register("testToggleMenu", &ExtensionsHandler::HandleTestToggleMenu);
+      Register("testClickAdd", &ExtensionsHandler::HandleTestClickAdd);
       Register("testIconCommand", &ExtensionsHandler::HandleTestIconCommand);
       Register("testMenuItems", &ExtensionsHandler::HandleTestMenuItems);
       Register("testClickMenuItem",
@@ -291,6 +292,15 @@ class ExtensionsHandler : public content::WebUIMessageHandler,
       out.Set("items",
               ExtensionsToolbar::DescribeIconMenu(w, args[2].GetString()));
     }
+    Resolve(args[0].GetString(), std::move(out));
+  }
+  // args: [callbackId, windowId] -> {ok}: clicks "Add to VELOCITY".
+  void HandleTestClickAdd(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string()) return;
+    AllowJavascript();
+    VelocityWindow* w = TestWindow(args[1]);
+    base::DictValue out;
+    out.Set("ok", w && ExtensionsToolbar::ClickAddForTesting(w));
     Resolve(args[0].GetString(), std::move(out));
   }
   // args: [callbackId, windowId] -> {}: opens or closes the puzzle menu.

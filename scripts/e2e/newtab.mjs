@@ -66,7 +66,7 @@ try {
     await until(() => tab.eval(`!!document.getElementById('open-newtab')`), 10000, 'button');
     await sleep(300);
     await tab.eval(`document.getElementById('open-newtab').click()`);
-    await until(async () => (await tab.url()).startsWith('chrome://newtab'), 10000, 'newtab');
+    await until(async () => /^(chrome|velocity):\/\/newtab/.test(await tab.url()), 10000, 'newtab');
     await until(() => tab.eval(`typeof state !== 'undefined' && !!state && !document.getElementById('panel').hidden`),
                 10000, 'customize panel');
     return 'panel open';
@@ -177,7 +177,7 @@ try {
                     document.getElementById('search-form').requestSubmit()`);
     const url = await until(async () => {
       const u = await tab.url();
-      return !u.startsWith('chrome://') && u;
+      return !/^(chrome|velocity):\/\//.test(u) && u;
     }, 10000, 'search navigation');
     expect(/q=velocity(\+|%20)e2e/.test(url), url);
     return url.split('?')[0] + '?q=…';

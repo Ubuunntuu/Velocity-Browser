@@ -197,7 +197,8 @@ function card(x) {
   title.append(el('div', 'name', x.name));
   title.append(el('div', 'version', 'Version ' + x.version));
   title.append(el('div', 'source', x.source === 'folder'
-      ? 'From folder: ' + x.path : 'Signed package'));
+      ? 'From folder: ' + x.path
+      : x.source === 'store' ? 'From the Chrome Web Store' : 'Signed package'));
   top.append(title);
   top.append(el('span', 'pill ' + x.state, STATES[x.state] || x.state));
   c.append(top);

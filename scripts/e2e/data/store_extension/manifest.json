@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "VELOCITY e2e store extension",
+  "version": "1.0",
+  "description": "Stands in for an extension from the Chrome Web Store in e2e tests.",
+  "permissions": ["storage"],
+  "background": {"service_worker": "sw.js"}
+}

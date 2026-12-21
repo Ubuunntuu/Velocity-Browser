@@ -147,10 +147,11 @@ APIs that live only in `//chrome` (not available; calling them finds
 - Other: `webNavigation`, `identity`, `debugger`,
   `pageCapture`, `tabCapture`, `desktopCapture`, `tts`, `gcm`,
   `declarativeContent`, `extension` (legacy).
-- Install: the Chrome Web Store's install flow (`webstorePrivate` is
-  defined in `//extensions`, but the store only offers installs to Chrome
-  and its implementation of the install dialog and `.crx` download lives in
-  `//chrome`; stage 4 investigates).
+- Install: the Chrome Web Store's own install flow (`webstorePrivate`, the
+  store page's "Add to Chrome"): the store only offers it to Chrome and
+  its implementation lives in `//chrome`. Stage 4 installs from the store
+  without it (VELOCITY's own "Add to VELOCITY" button, below), so the
+  store page itself never gets an install API.
 
 ## Browser APIs and the toolbar button (stage 3)
 
@@ -243,22 +244,94 @@ Rules (on top of stages 1–2):
   (MV3 workers create them once, on install) and cleared on update; at most
   1000 per extension; at most 100 notifications at once per extension.
 
-### How stages 4–5 fit
+### How stage 5 fits
 
-- **Store page (stage 4)**: velocity://store, opened from the toolbar
-  button's menu (a "Get extensions…" row next to "Manage extensions" in
-  `ExtensionsMenuView`). "Add to
-  VELOCITY" on a Chrome Web Store page or a pasted CWS link downloads the
-  CRX from Google's update server, checks it with the same CRX3 verifier,
-  and hands it to `VelocityExtensionSystem::InstallCrx`, so it lands on
-  the same approval screen. Auto-update reuses `//extensions`' updater;
-  an update asking for more is already turned off until re-approved
-  (stage 2).
-- **Firefox add-ons (stage 5)**: AMO's public API, `.xpi` checked against
-  its sha256, unpacked through the same sandboxed unpacker. Firefox-only
-  APIs (`browser.*` with no Chrome counterpart) are listed under "not
-  available in VELOCITY" on the approval screen, like Chrome-only
-  permissions today.
+Firefox add-ons come in as a second source next to the Chrome Web Store
+(stage 4, below): AMO's public API for the add-on's page and package,
+the `.xpi` (a zip, not a CRX: no CRX signature to check) checked against
+the sha256 AMO publishes and against Mozilla's signature on the
+package, unpacked through the same sandboxed unpacker, and recorded with
+`velocity_store = "firefox-add-ons"` so `WebStore`'s update loop asks
+AMO about it. Firefox-only APIs (`browser.*` with no Chrome counterpart)
+are listed under "not available in VELOCITY" on the approval screen,
+like Chrome-only permissions today. velocity://store gets a second search
+box and the toolbar button shows on addons.mozilla.org pages too.
+
+## Getting extensions from the Chrome Web Store (stage 4)
+
+The store has no public search API and offers "Add to Chrome" only to
+Chrome (through `webstorePrivate`, implemented in `//chrome`). So VELOCITY
+doesn't copy the store's catalogue and never gives the store page an
+install API. Instead:
+
+- **velocity://store** (`browser/webui/store_*`), opened from the puzzle
+  panel's **Get extensions**: a search box that opens the store's own
+  search (`https://chromewebstore.google.com/search/<words>`), **Add from
+  a store link** (a store link or a bare 32-letter id), the extensions
+  added from the store with their versions, state and **Check for
+  updates**, and what keeps it safe. Strict CSP like the other pages
+  (`script-src 'self'`, no images or connections).
+- **Add to VELOCITY**, a toolbar button left of the puzzle piece
+  (`extensions_toolbar.*`), shown while the active tab is an extension's
+  page on `chromewebstore.google.com/detail/…` (or the old
+  `chrome.google.com/webstore/detail/…`). It's VELOCITY's own UI: the store
+  page can't press it or see it. Clicking it starts the install and opens
+  `velocity://store/?id=<id>`, which shows the progress and then moves on
+  to `velocity://extensions/?id=<id>`, the approval screen. Afterwards the
+  button reads "In VELOCITY" (disabled). Not in private windows.
+
+Both go through `WebStore` (`extensions/browser/web_store.*`), owned by
+`VelocityExtensionSystem` (so it's gone before the profile is):
+
+1. Ask Google's update server
+   (`https://clients2.google.com/service/update2/crx`) about the id with
+   the gupdate XML protocol Chrome uses: `x=id=<id>&v=<installed or
+   0.0.0.0>&uc`, `prodversion` = VELOCITY's Chromium version,
+   `acceptformat=crx3`. No cookies (`CredentialsMode::kOmit`), answers
+   capped at 64 KB.
+2. Parse the answer with `//extensions`' `ParseUpdateManifest` (XML,
+   parsed in the sandboxed data decoder). "Not in the store" / "no update"
+   / a newer Chromium required are reported in plain words.
+3. Download the package only from Google's hosts over https (`google.com`,
+   `googleusercontent.com`, `gvt1.com`; the final URL after redirects is
+   checked too), at most 256 MB, to a temporary file.
+4. Verify on the extension file thread (`web_store::VerifyPackage`, using
+   `//components/crx_file`): the sha256 the server announced; a CRX3 whose
+   developer signature matches its contents **and** which carries the
+   Chrome Web Store's publisher signature
+   (`CRX3_WITH_PUBLISHER_PROOF`); and that its id is exactly the one asked
+   for. Any failure is refused, deleted and logged.
+5. `VelocityExtensionSystem::InstallFromStore` hands it to `CrxInstaller`
+   with the same explicit format and expected id (it checks again while
+   unpacking in the sandboxed utility process). New extensions arrive
+   **turned off until approved** (stage 2); the extension's prefs get
+   `velocity_store = "chrome-web-store"`.
+
+**Updates.** Every 5 hours (the first check 3 minutes after start) and
+on **Check for updates**, `WebStore` asks about every extension with
+`velocity_store = "chrome-web-store"`, and installs newer versions through
+the same steps. Stage 2's rule applies unchanged: an update asking for
+more access gets `DISABLE_PERMISSIONS_INCREASE` and stays off until
+re-approved ("asks for more access"); an extension you turned off stays
+off. Only extensions VELOCITY itself added from the store are updated
+from it: Chromium marks any extension whose manifest names Google's
+update URL as "from the Web Store", so VELOCITY keeps its own record
+instead (a sideloaded `.crx` can't claim store updates).
+
+**Security log.** "Extension added (from the Chrome Web Store): off until
+you approve it", "Extension updated (1.0 → 1.1)", "An extension asks for
+more access and was turned off (…)", and "Refused to install an extension
+(from the Chrome Web Store: <reason>)" for a wrong checksum, a missing
+store signature, a different extension, or a download sent outside
+Google's servers.
+
+**Tests.** `--velocity-test-webstore=<http://127.0.0.1:port>` (developer
+builds, throwaway test profiles only, loopback only) points the update
+server, the package host and the store pages at a local stand-in; its
+packages are checked as plain CRX3 because only Google can make the
+store's publisher signature. That check is covered by unit tests with
+Chromium's own store-signed test packages and by the live suite against
+the real store.
 
 ## Testing
 
@@ -308,6 +381,22 @@ Rules (on top of stages 1–2):
   `testClickAction`, `testIconMenu`, `testIconCommand`, `testMenuItems`,
   `testClickMenuItem`), registered only when test
   automation is running.
+- `scripts/e2e/run.sh store` (10 checks, 3 launches) runs a local
+  stand-in for the store (pages, update server, packages built by
+  `scripts/e2e/crx3.mjs` with one key per extension so versions share an
+  id) and checks: velocity://store's sections and its search link; "Add
+  to VELOCITY" only on a store detail page; clicking it lands on the
+  approval screen, off, "From the Chrome Web Store", worker not started,
+  no cookies sent; "In VELOCITY" afterwards; junk links and unknown ids
+  explained; a checksum mismatch and a package that's another extension
+  refused, nothing installed; updates 1.0 → 1.1 (stays on) and 1.1 → 2.0
+  with `tabs` (turned off, asks for more); all of it in velocity://security;
+  still listed after a restart; no button in private windows. The toolbar
+  button is pressed through the developer-build-only `testClickAdd`
+  message.
+- `scripts/e2e/run.sh store_live` (opt-in, needs the internet) adds uBlock
+  Origin Lite from the real store through the paste-a-link form: Google's
+  package with its publisher signature verified, installed off.
 - By hand: `scripts/manual/demo_extension` (a badge with a visit count) and
   `scripts/manual/pack_crx.mjs` (signed / tampered packages); steps in
   `ROADMAP.md`, Phase 5.

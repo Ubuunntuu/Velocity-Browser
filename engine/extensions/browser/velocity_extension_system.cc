@@ -59,6 +59,7 @@
 #include "extensions/common/manifest_handlers/permissions_parser.h"
 #include "extensions/common/verifier_formats.h"
 #include "velocity/browser/security_log.h"
+#include "velocity/extensions/browser/web_store.h"
 #include "velocity/extensions/common/permission_summary.h"
 
 namespace velocity {
@@ -109,6 +110,10 @@ std::vector<scoped_refptr<const Extension>> LoadInstalledOnFileThread(
 constexpr extensions::PrefMap kApprovedPref = {
     "velocity_approved", extensions::PrefType::kDictionary,
     extensions::PrefScope::kExtensionSpecific};
+
+// The store an extension was installed from (web_store.*). Absent for
+// folders and .crx files.
+constexpr char kStorePref[] = "velocity_store";
 
 const extensions::PermissionSet& Required(const Extension& extension) {
   return extensions::PermissionsParser::GetRequiredPermissions(&extension);
@@ -209,6 +214,7 @@ VelocityExtensionSystem::VelocityExtensionSystem(
 VelocityExtensionSystem::~VelocityExtensionSystem() = default;
 
 void VelocityExtensionSystem::Shutdown() {
+  web_store_.reset();
   weak_factory_.InvalidateWeakPtrs();
   if (content_verifier_) content_verifier_->Shutdown();
   if (install_tracker_) install_tracker_->Shutdown();
@@ -249,6 +255,7 @@ void VelocityExtensionSystem::InitForRegularProfile(bool extensions_enabled) {
     ready_.Signal();
     return;
   }
+  web_store_ = std::make_unique<WebStore>(context_, this);
 
   // Read installed extensions off the UI thread, then add them.
   auto* prefs = ExtensionPrefs::Get(context_);
@@ -278,6 +285,7 @@ void VelocityExtensionSystem::OnInstalledLoaded(
     registrar->AddExtension(extension);
   }
   ready_.Signal();
+  if (web_store_) web_store_->Start();
 }
 
 void VelocityExtensionSystem::LoadUnpacked(const base::FilePath& dir,
@@ -346,6 +354,49 @@ void VelocityExtensionSystem::InstallVerifiedCrx(const base::FilePath& crx,
       },
       weak_factory_.GetWeakPtr(), installer, file, std::move(done)));
   installer->InstallCrx(crx);
+}
+
+void VelocityExtensionSystem::InstallFromStore(
+    const base::FilePath& crx,
+    const extensions::ExtensionId& id,
+    const std::string& source,
+    crx_file::VerifierFormat format,
+    LoadCallback done) {
+  store_installs_.insert(id);
+  scoped_refptr<extensions::CrxInstaller> installer =
+      extensions::CrxInstaller::CreateSilent(context_);
+  installer->set_expected_id(id);
+  installer->set_is_gallery_install(true);
+  installer->set_install_source(extensions::mojom::ManifestLocation::kInternal);
+  installer->set_delete_source(true);
+  installer->set_error_on_unsupported_requirements(true);
+  installer->AddInstallerCallback(base::BindOnce(
+      [](base::WeakPtr<VelocityExtensionSystem> self,
+         scoped_refptr<extensions::CrxInstaller> installer,
+         extensions::ExtensionId id, std::string source, LoadCallback done,
+         const std::optional<extensions::CrxInstallError>& error) {
+        if (!self) return;
+        self->store_installs_.erase(id);
+        if (error) {
+          Log(self->context_, SecurityEvent::kExtensionInstallRefused, id,
+              base::UTF16ToUTF8(error->message()));
+          if (done) std::move(done).Run(nullptr, error->message());
+          return;
+        }
+        ExtensionPrefs::Get(self->context_)
+            ->UpdateExtensionPref(id, kStorePref, base::Value(source));
+        if (done) std::move(done).Run(installer->extension(), u"");
+      },
+      weak_factory_.GetWeakPtr(), installer, id, source, std::move(done)));
+  // Explicit format: never relaxed by command-line switches.
+  installer->InstallCrxFile(extensions::CRXFileInfo(crx, format));
+}
+
+std::string VelocityExtensionSystem::StoreOf(
+    const extensions::ExtensionId& id) const {
+  std::string source;
+  ExtensionPrefs::Get(context_)->ReadPrefAsString(id, kStorePref, &source);
+  return source;
 }
 
 bool VelocityExtensionSystem::Approve(const extensions::ExtensionId& id) {
@@ -443,7 +494,10 @@ base::ListValue VelocityExtensionSystem::Describe() const {
     d.Set("description", description ? *description : "");
     const bool unpacked =
         extensions::Manifest::IsUnpackedLocation(extension->location());
-    d.Set("source", unpacked ? "folder" : "package");
+    const std::string store = StoreOf(extension->id());
+    d.Set("source", unpacked          ? "folder"
+                    : !store.empty() ? "store"
+                                     : "package");
     if (unpacked) d.Set("path", extension->path().AsUTF8Unsafe());
     d.Set("state", state == State::kOn                   ? "on"
                    : state == State::kWaitingForApproval ? "waiting"
@@ -582,11 +636,18 @@ base::flat_set<int> VelocityExtensionSystem::GetDisableReasonsOnInstalled(
     }
     reasons.insert(reason);
   }
+  const bool from_store = store_installs_.contains(extension->id());
   if (!is_update) {
     Log(context_, SecurityEvent::kExtensionInstalled, extension->name(),
         extensions::Manifest::IsUnpackedLocation(extension->location())
             ? "from a folder"
-            : "signed package");
+        : from_store ? "from the Chrome Web Store"
+                     : "signed package");
+  } else if (from_store) {
+    const Extension* old = extensions::ExtensionRegistry::Get(context_)
+                               ->GetInstalledExtension(extension->id());
+    Log(context_, SecurityEvent::kExtensionUpdated, extension->name(),
+        old->VersionString() + " → " + extension->VersionString());
   }
   return reasons;
 }
@@ -602,6 +663,7 @@ void VelocityExtensionSystem::PreUninstallExtension(
 void VelocityExtensionSystem::PostUninstallExtension(
     scoped_refptr<const Extension> extension,
     base::OnceClosure done_callback) {
+  if (web_store_) web_store_->Forget(extension->id());
   // Removing an extension removes what it stored: chrome.storage data and
   // the web storage of its chrome-extension:// origin. An unpacked
   // extension's folder is the user's and is left alone.

@@ -288,6 +288,17 @@
   permission wasn't). Plain-language approval text for `tabs`,
   `contextMenus`, `notifications`, `activeTab`. Never in private windows
   or on `velocity://` pages. e2e suite `extension_apis`.
+- Extensions, stage 4: velocity://store ("Get extensions" in the puzzle
+  menu) and installs from the Chrome Web Store. Search opens the store's
+  own search; "Add to VELOCITY" in the toolbar on an extension's store
+  page, or a pasted store link, downloads it from Google (no cookies),
+  checks Google's checksum, the developer's and the Chrome Web Store's
+  signatures and that it's the extension asked for, unpacks it in the
+  sandboxed process and leaves it off until approved. Extensions from the
+  store update every 5 hours or on "Check for updates"; one asking for
+  more access is turned off until re-approved. Added, updated and refused
+  packages are in velocity://security. e2e suites `store` and (opt-in,
+  live) `store_live`.
 - Extensions toolbar works like Chrome's: extension icons are no longer on
   the toolbar by default. The puzzle menu lists each extension with its
   icon (click = what its toolbar icon does), an on/off switch and a pin

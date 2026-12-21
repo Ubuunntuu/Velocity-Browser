@@ -11,6 +11,7 @@
 #include "velocity/renderer/cosmetic_filter_agent.h"
 #include "velocity/renderer/fingerprint_agent.h"
 #include "velocity/renderer/scriptlet_agent.h"
+#include "velocity/renderer/webstore_label_agent.h"
 #include "velocity/renderer/tracker_filter_agent.h"
 #include "extensions/renderer/dispatcher.h"
 #include "extensions/renderer/extensions_renderer_client.h"
@@ -36,6 +37,7 @@ void VelocityContentRendererClient::RenderFrameCreated(
   AttachFingerprintAgent(render_frame);
   AttachCosmeticFilterAgent(render_frame);
   AttachScriptletAgent(render_frame);
+  AttachWebStoreLabelAgent(render_frame);
   VelocityExtensionsRendererClient::OnRenderFrameCreated(render_frame);
 }
 

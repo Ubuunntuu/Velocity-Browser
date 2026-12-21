@@ -61,6 +61,8 @@ std::string_view SecurityEventName(SecurityEvent event) {
       return "extension_removed";
     case SecurityEvent::kExtensionNeedsApproval:
       return "extension_needs_approval";
+    case SecurityEvent::kExtensionUpdated:
+      return "extension_updated";
   }
   return "unknown";
 }

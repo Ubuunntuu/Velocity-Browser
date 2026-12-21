@@ -25,6 +25,7 @@ constexpr Page kPages[] = {
     {"security", "velocity-security"},
     {"site-data", "site-data"},
     {"extensions", "extensions"},
+    {"store", "store"},
     {"newtab", "newtab"},
 };
 

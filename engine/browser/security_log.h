@@ -43,6 +43,7 @@ enum class SecurityEvent {
   kExtensionTurnedOff,
   kExtensionRemoved,
   kExtensionNeedsApproval,   // an update asks for more; detail: what
+  kExtensionUpdated,         // from the store; detail: "1.0 → 1.1"
 };
 
 std::string_view SecurityEventName(SecurityEvent event);

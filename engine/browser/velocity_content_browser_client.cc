@@ -69,7 +69,12 @@ void VelocityContentBrowserClient::BrowserURLHandlerCreated(
     content::BrowserURLHandler* handler) {
   handler->AddHandlerPair(
       [](GURL* url, content::BrowserContext*) {
-        return VelocityToInternalURL(url);
+        if (VelocityToInternalURL(url)) return true;
+        // A VELOCITY page opened by its chrome:// name (links between
+        // pages, the extensions toolbar): nothing to rewrite, but claiming
+        // it makes content show it as velocity:// via the reverse handler.
+        GURL shown = *url;
+        return InternalToVelocityURL(&shown);
       },
       [](GURL* url, content::BrowserContext*) {
         return InternalToVelocityURL(url);  // what the address bar shows
