@@ -33,6 +33,11 @@ bool IsOneOf(const std::string& v, std::initializer_list<const char*> allowed) {
 
 void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kSearchEngine, kEngines[0].id);
+  // language::prefs::kAcceptLanguages: //extensions' i18n.getAcceptLanguages
+  // reads it (unregistered, it CHECK-failed when Google Translate called
+  // it). The same list every site gets (GetAcceptLangs), so extensions see
+  // nothing more identifying.
+  registry->RegisterStringPref("intl.accept_languages", "en-US,en");
   registry->RegisterStringPref(kStartup, "restore");
   registry->RegisterStringPref(kWebsiteAppearance, "dark");
   registry->RegisterBooleanPref(kShowBookmarksBar, true);

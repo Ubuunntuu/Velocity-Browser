@@ -221,13 +221,39 @@ bounded:
     updated from it (not any extension whose manifest names Google's
     update URL). The local stand-in store for tests is honoured only in
     developer builds, for throwaway test profiles and loopback addresses.
+  - *Firefox add-ons (stage 5):* same triggers (a click on an add-on's
+    card on velocity://store; the toolbar button and pasted AMO links only
+    open that card). AMO's JSON (search, details) is parsed off the UI
+    thread with Chromium's memory-safe JSON reader, ≤1 MB; the store page
+    shows it with `textContent` only and links only to https
+    addons.mozilla.org pages. Packages only from Mozilla's hosts over
+    https (final URL checked), ≤256 MB, sha256 exactly as AMO's API
+    publishes (none → refused), unzipped in the sandboxed utility
+    process, manifest's own Firefox id must match. **Weaker than the
+    Chrome Web Store path:** Mozilla's signature inside the `.xpi` isn't
+    verified, so the guarantee is "what addons.mozilla.org serves for that
+    add-on" (AMO's TLS + API), not an independent signature. The id is
+    derived from the Firefox id (a key VELOCITY computes; no developer
+    key), so an update is accepted for the same Firefox id from AMO only.
+    Conversion never widens access: the `browser.*` shim content script is
+    added only on hosts the add-on already has, and MV2 `scripting` (for
+    `tabs.executeScript`) is listed before approval like any permission.
+    Code strings in `tabs.executeScript` are refused. Add-ons needing
+    Firefox containers, MV3 background pages or Chromium-invalid
+    translations are refused before (or instead of) installing; MV2 is
+    allowed with a note (Chromium 159's `//extensions` still runs it).
+  - *`storage.sync` (stage 5)* is stored on this computer only (no account
+    sync exists), with Chrome's sync quotas.
+  - *`webNavigation` (stage 5)* reports every page address in regular
+    windows to extensions holding the permission (as in Chrome); its
+    approval text says so. Private windows never report.
 - **Audit:** installs (folder / signed package), refusals, approvals (with
   the access approved), turn-offs, removals and "asks for more access"
   are in the security log (velocity://security), name + short detail only.
 - **Removal** deletes what the extension stored (`chrome.storage` and its
   origin's web storage).
-- **Not yet:** an extension updater, per-site access controls ("only on
-  click"), an "allow in private windows" switch.
+- **Not yet:** per-site access controls ("only on click"), an "allow in
+  private windows" switch, extension keyboard shortcuts.
 
 ### Data from the network service and pages that the browser acts on
 

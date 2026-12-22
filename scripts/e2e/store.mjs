@@ -262,7 +262,7 @@ try {
     await add('https://example.com/not-a-store-link');
     const msg = await until(() => evalIn(cdp, store.targetId, `(() => { const s = document.getElementById('status');
         return !s.hidden && s.textContent; })()`), 5000, 'error status');
-    expect(/isn't a Chrome Web Store extension link/.test(msg), msg);
+    expect(/isn't a Chrome Web Store or Firefox Add-ons link/.test(msg), msg);
     await add(detail(UNKNOWN));
     const j = await jobOf(UNKNOWN);
     expect(/isn't in the Chrome Web Store/.test(j.error), JSON.stringify(j));

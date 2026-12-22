@@ -5,7 +5,20 @@
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/task/thread_pool.h"
+#include "crypto/hash.h"
+#include "extensions/browser/zipfile_installer.h"
+#include "extensions/common/features/feature.h"
+#include "extensions/common/features/feature_provider.h"
+#include "extensions/common/hashed_extension_id.h"
+#include "extensions/common/mojom/manifest.mojom-shared.h"
+#include "extensions/common/permissions/permissions_info.h"
+#include "velocity/extensions/browser/firefox_addons.h"
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -29,6 +42,8 @@
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
+#include "net/http/http_response_headers.h"
+#include "services/network/public/mojom/url_response_head.mojom.h"
 #include "url/origin.h"
 #include "url/url_constants.h"
 #include "velocity/browser/security_log.h"
@@ -176,11 +191,42 @@ constexpr net::NetworkTrafficAnnotationTag kAnnotation =
         setting: "Remove the extensions added from the store."
       })");
 
-std::unique_ptr<network::SimpleURLLoader> MakeLoader(const GURL& url) {
+constexpr net::NetworkTrafficAnnotationTag kAmoAnnotation =
+    net::DefineNetworkTrafficAnnotation("velocity_firefox_addons", R"(
+      semantics {
+        sender: "VELOCITY extensions: Firefox Add-ons"
+        description:
+          "Searches addons.mozilla.org's public API, reads an add-on's "
+          "details and downloads its package: when the user searches or "
+          "adds a Firefox add-on on velocity://store, and to keep add-ons "
+          "added from there up to date."
+        trigger:
+          "The user searches or adds an add-on on velocity://store; every 5 "
+          "hours (and 'Check for updates') while add-ons from there are "
+          "installed."
+        data:
+          "The search words, or the add-on's Firefox id. No cookies, "
+          "credentials or browsing data."
+        destination: OTHER
+        destination_other: "addons.mozilla.org, run by Mozilla"
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Don't search; remove the add-ons added from there."
+      })");
+
+constexpr size_t kMaxApiBytes = 1024 * 1024;
+constexpr int kMaxFiles = 20000;
+constexpr int64_t kMaxScanBytes = 64 * 1024 * 1024;
+constexpr int64_t kMaxHtmlBytes = 4 * 1024 * 1024;
+
+std::unique_ptr<network::SimpleURLLoader> MakeLoader(
+    const GURL& url,
+    const net::NetworkTrafficAnnotationTag& annotation = kAnnotation) {
   auto request = std::make_unique<network::ResourceRequest>();
   request->url = url;
   request->credentials_mode = network::mojom::CredentialsMode::kOmit;
-  auto loader = network::SimpleURLLoader::Create(std::move(request), kAnnotation);
+  auto loader = network::SimpleURLLoader::Create(std::move(request), annotation);
   loader->SetRetryOptions(
       1, network::SimpleURLLoader::RETRY_ON_NETWORK_CHANGE);
   return loader;
@@ -189,6 +235,162 @@ std::unique_ptr<network::SimpleURLLoader> MakeLoader(const GURL& url) {
 std::string NetErrorText(int error) {
   return "couldn't reach the Chrome Web Store (" + net::ErrorToShortString(error) +
          ")";
+}
+std::string AmoErrorText(int error) {
+  return "couldn't reach Firefox Add-ons (" + net::ErrorToShortString(error) +
+         ")";
+}
+
+// Whether a permission an add-on asks for exists here for a regular
+// (Manifest V2, like most AMO add-ons) extension: registered and available
+// on this build's channel and platform.
+bool KnownPermission(std::string_view name) {
+  // Same name, different API: Chromium's dns.resolve answers differently
+  // from Firefox's (and is dev-channel only).
+  if (name == "dns") return false;
+  if (!extensions::PermissionsInfo::GetInstance()->GetByName(name))
+    return false;
+  const extensions::Feature* feature =
+      extensions::FeatureProvider::GetPermissionFeature(name);
+  if (!feature) return true;
+  return feature
+      ->IsAvailableToManifest(
+          extensions::HashedExtensionId(firefox_addons::IdForGuid("probe")),
+          extensions::Manifest::Type::kExtension,
+          extensions::mojom::ManifestLocation::kInternal,
+          /*manifest_version=*/2, extensions::kUnspecifiedContextId)
+      .is_available();
+}
+
+std::string Lowercase(std::string_view hex) {
+  return base::ToLowerASCII(hex);
+}
+
+// The add-on's file must be what AMO's API announced (file thread).
+std::string CheckSha256(const base::FilePath& file, const std::string& hex) {
+  base::File f(file, base::File::FLAG_OPEN | base::File::FLAG_READ);
+  if (!f.IsValid()) return "the download couldn't be read";
+  crypto::hash::Hasher hasher(crypto::hash::kSha256);
+  std::vector<uint8_t> buffer(1 << 16);
+  while (true) {
+    std::optional<size_t> n = f.ReadAtCurrentPos(buffer);
+    if (!n) return "the download couldn't be read";
+    if (*n == 0) break;
+    hasher.Update(base::span(buffer).first(*n));
+  }
+  std::array<uint8_t, crypto::hash::kSha256Size> digest;
+  hasher.Finish(digest);
+  if (Lowercase(base::HexEncode(digest)) != hex)
+    return "the download doesn't match Firefox Add-ons' checksum (damaged or "
+           "tampered with)";
+  return "";
+}
+
+struct Conversion {
+  std::vector<std::string> blockers;
+  std::vector<std::string> notes;
+  std::string error;  // couldn't read or write the package
+  bool refused = false;  // `error` is a security refusal (logged)
+};
+
+// Converts the unzipped add-on in `dir` in place (file thread). See
+// firefox_addons.h.
+Conversion ConvertOnFileThread(const base::FilePath& dir,
+                               const std::string& guid) {
+  namespace ff = firefox_addons;
+  Conversion out;
+  const base::FilePath manifest_path = dir.AppendASCII("manifest.json");
+  std::string text;
+  if (!base::ReadFileToStringWithMaxSize(manifest_path, &text, 1024 * 1024)) {
+    out.error = "its manifest couldn't be read";
+    return out;
+  }
+  std::optional<base::DictValue> manifest = base::JSONReader::ReadDict(
+      text, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
+  if (!manifest) {
+    out.error = "its manifest isn't valid JSON";
+    return out;
+  }
+  const std::string own_guid = ff::GuidFromManifest(*manifest);
+  if (!own_guid.empty() && own_guid != guid) {
+    out.error = "the package is a different add-on than the one asked for";
+    out.refused = true;
+    return out;
+  }
+  ff::Converted c = ff::ConvertManifest(std::move(*manifest), guid);
+  out.blockers = std::move(c.blockers);
+  out.notes = std::move(c.notes);
+
+  // Scripts (Firefox-only APIs, script injection) and pages (the shim).
+  std::set<std::string> firefox_only;
+  bool injects = false;
+  bool bad_messages = false;
+  int files = 0;
+  int64_t scanned = 0;
+  base::FileEnumerator e(dir, /*recursive=*/true, base::FileEnumerator::FILES);
+  for (base::FilePath path = e.Next(); !path.empty(); path = e.Next()) {
+    if (++files > kMaxFiles) {
+      out.error = "the package has too many files";
+      return out;
+    }
+    const std::string ext = base::ToLowerASCII(path.Extension());
+    const int64_t size = e.GetInfo().GetSize();
+    if ((ext == ".js" || ext == ".mjs") && scanned + size <= kMaxScanBytes) {
+      std::string js;
+      if (base::ReadFileToString(path, &js)) {
+        scanned += size;
+        for (const std::string& api : ff::FirefoxOnlyApis(js))
+          firefox_only.insert(api);
+        injects |= js.find("executeScript") != std::string::npos;
+      }
+    } else if (path.BaseName().value() == FILE_PATH_LITERAL("messages.json") &&
+               path.DirName().DirName().BaseName().value() ==
+                   FILE_PATH_LITERAL("_locales") &&
+               size <= kMaxHtmlBytes) {
+      std::string messages_json;
+      std::optional<base::Value> messages =
+          base::ReadFileToString(path, &messages_json)
+              ? base::JSONReader::Read(messages_json,
+                                       base::JSON_PARSE_CHROMIUM_EXTENSIONS)
+              : std::nullopt;
+      if (messages && messages->is_dict() &&
+          !ff::MessageNamesValid(messages->GetDict())) {
+        bad_messages = true;
+      }
+    } else if ((ext == ".html" || ext == ".htm") && size <= kMaxHtmlBytes) {
+      std::string html;
+      if (base::ReadFileToString(path, &html) &&
+          !base::WriteFile(path, ff::InjectShim(html))) {
+        out.error = "the package couldn't be prepared";
+        return out;
+      }
+    }
+  }
+  if (!firefox_only.empty()) {
+    out.notes.push_back(
+        "It mentions Firefox-only features VELOCITY doesn't have (" +
+        base::JoinString(std::vector<std::string>(firefox_only.begin(),
+                                                  firefox_only.end()),
+                         ", ") +
+        "); whatever depends on them won't work.");
+  }
+  if (bad_messages) {
+    out.blockers.push_back(
+        "its translation files use names Chromium doesn't accept");
+  }
+  if (injects) ff::AddShimForInjectedScripts(c.manifest);
+
+  std::string json;
+  if (!base::JSONWriter::WriteWithOptions(
+          c.manifest, base::JSONWriter::OPTIONS_PRETTY_PRINT, &json) ||
+      !base::WriteFile(manifest_path, json) ||
+      !base::WriteFile(dir.AppendASCII(ff::kShimFile), ff::ShimSource()) ||
+      (!c.service_worker.empty() &&
+       !base::WriteFile(dir.AppendASCII(ff::kServiceWorkerFile),
+                        c.service_worker))) {
+    out.error = "the package couldn't be prepared";
+  }
+  return out;
 }
 
 }  // namespace
@@ -205,6 +407,11 @@ struct WebStore::Job {
   bool in_check = false;  // part of an update check (not the user's add)
   std::string sha256;
   std::unique_ptr<network::SimpleURLLoader> loader;
+  std::string source = web_store::kChromeWebStore;
+  // Firefox add-ons:
+  std::string guid;
+  int64_t file_id = 0;
+  std::vector<std::string> notes;  // shown with the result and on approval
 };
 
 WebStore::WebStore(content::BrowserContext* context,
@@ -261,24 +468,38 @@ void WebStore::CheckForUpdates() {
   last_check_ = base::Time::Now();
   updated_ = failed_ = 0;
   std::vector<extensions::ExtensionId> ids;
+  std::vector<std::string> guids;  // Firefox add-ons
   for (const auto& e :
        extensions::ExtensionRegistry::Get(context_)
            ->GenerateInstalledExtensionsSet()) {
-    if (system_->StoreOf(e->id()) == web_store::kChromeWebStore &&
-        !Busy(e->id())) {
+    if (Busy(e->id())) continue;
+    const std::string store = system_->StoreOf(e->id());
+    if (store == web_store::kChromeWebStore) {
       ids.push_back(e->id());
+    } else if (store == firefox_addons::kSource) {
+      const base::DictValue info = system_->StoreInfoOf(e->id());
+      if (const std::string* guid = info.FindString("guid")) {
+        guids.push_back(*guid);
+      }
     }
   }
   ScheduleCheck(kCheckEvery);
-  if (ids.empty()) {
-    last_result_ = "No extensions from the store to check.";
+  if (ids.empty() && guids.empty()) {
+    last_result_ = "No extensions from the stores to check.";
     Changed();
     return;
   }
-  pending_checks_ = static_cast<int>(ids.size());
+  pending_checks_ = static_cast<int>(ids.size() + guids.size());
   for (const auto& id : ids) {
     StartJob(id, /*update=*/true);
     if (auto it = jobs_.find(id); it != jobs_.end()) it->second->in_check = true;
+  }
+  for (const auto& guid : guids) {
+    StartFirefoxJob(guid, /*update=*/true);
+    if (auto it = jobs_.find(firefox_addons::IdForGuid(guid));
+        it != jobs_.end()) {
+      it->second->in_check = true;
+    }
   }
 }
 
@@ -473,7 +694,10 @@ void WebStore::Finish(const extensions::ExtensionId& id,
     if (SecurityLog* log = SecurityLog::For(context_)) {
       log->Add(SecurityEvent::kExtensionInstallRefused,
                job->name.empty() ? id : job->name,
-               "from the Chrome Web Store: " + error);
+               (job->source == firefox_addons::kSource
+                    ? "from Firefox Add-ons: "
+                    : "from the Chrome Web Store: ") +
+                   error);
     }
   }
   if (job->in_check && pending_checks_ > 0) {
@@ -528,6 +752,10 @@ base::DictValue WebStore::Describe() const {
     d.Set("error", job->error);
     d.Set("done", job->done);
     d.Set("upToDate", job->done && job->error.empty() && !job->changed);
+    d.Set("source", job->source);
+    base::ListValue notes;
+    for (const std::string& n : job->notes) notes.Append(n);
+    d.Set("notes", std::move(notes));
     jobs.Append(std::move(d));
   }
   out.Set("jobs", std::move(jobs));
@@ -541,8 +769,7 @@ base::DictValue WebStore::Describe() const {
   std::vector<const extensions::Extension*> sorted;
   for (const auto& e : extensions::ExtensionRegistry::Get(context_)
                            ->GenerateInstalledExtensionsSet()) {
-    if (system_->StoreOf(e->id()) == web_store::kChromeWebStore)
-      sorted.push_back(e.get());
+    if (!system_->StoreOf(e->id()).empty()) sorted.push_back(e.get());
   }
   std::sort(sorted.begin(), sorted.end(), [](auto* a, auto* b) {
     return a->name() < b->name();
@@ -551,7 +778,8 @@ base::DictValue WebStore::Describe() const {
     base::DictValue d;
     d.Set("id", e->id());
     d.Set("name", e->name());
-    d.Set("version", e->VersionString());
+    d.Set("version", e->GetVersionForDisplay());
+    d.Set("source", system_->StoreOf(e->id()));
     switch (system_->GetState(*e)) {
       case VelocityExtensionSystem::State::kOn:
         d.Set("state", "on");
@@ -571,6 +799,405 @@ base::DictValue WebStore::Describe() const {
   out.Set("installed", std::move(installed));
   out.Set("testStore", TestOrigin().is_valid());
   return out;
+}
+
+// Firefox add-ons ----------------------------------------------------------
+
+// static
+GURL WebStore::AmoApi() {
+  const GURL test = TestOrigin();
+  return test.is_valid() ? test.Resolve("/api/v5/")
+                         : GURL("https://addons.mozilla.org/api/v5/");
+}
+
+void WebStore::FetchJson(const GURL& url, JsonCallback done) {
+  const int key = next_request_++;
+  auto loader = MakeLoader(url, kAmoAnnotation);
+  network::SimpleURLLoader* raw = loader.get();
+  requests_[key] = std::move(loader);
+  raw->DownloadToString(
+      context_->GetDefaultStoragePartition()
+          ->GetURLLoaderFactoryForBrowserProcess()
+          .get(),
+      base::BindOnce(
+          [](base::WeakPtr<WebStore> self, int key, JsonCallback done,
+             std::optional<std::string> body) {
+            if (!self) return;
+            auto it = self->requests_.find(key);
+            const int error = it->second->NetError();
+            const int status =
+                it->second->ResponseInfo() && it->second->ResponseInfo()->headers
+                    ? it->second->ResponseInfo()->headers->response_code()
+                    : 0;
+            self->requests_.erase(it);
+            if (!body) {
+              std::move(done).Run(base::DictValue(),
+                                  status == 404 ? "not found on Firefox Add-ons"
+                                                : AmoErrorText(error));
+              return;
+            }
+            // Untrusted JSON: Chromium's memory-safe parser, off the UI
+            // thread.
+            base::ThreadPool::PostTaskAndReplyWithResult(
+                FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+                base::BindOnce(
+                    [](std::string body) {
+                      return base::JSONReader::ReadDict(body, base::JSON_PARSE_RFC);
+                    },
+                    std::move(*body)),
+                base::BindOnce(
+                    [](JsonCallback done, std::optional<base::DictValue> d) {
+                      if (!d) {
+                        std::move(done).Run(base::DictValue(),
+                                            "Firefox Add-ons' answer couldn't "
+                                            "be read");
+                        return;
+                      }
+                      std::move(done).Run(std::move(*d), "");
+                    },
+                    std::move(done)));
+          },
+          weak_factory_.GetWeakPtr(), key, std::move(done)),
+      kMaxApiBytes);
+}
+
+base::DictValue WebStore::FirefoxCard(const base::DictValue& d) const {
+  namespace ff = firefox_addons;
+  base::DictValue card;
+  std::optional<ff::Addon> a = ff::ParseAddon(d);
+  if (!a) return card;
+  card.Set("guid", a->guid);
+  card.Set("slug", a->slug);
+  card.Set("name", a->name);
+  card.Set("summary", a->summary);
+  card.Set("version", a->version);
+  card.Set("users", static_cast<double>(a->users));
+  card.Set("rating", a->rating);
+  card.Set("recommended", a->recommended);
+  card.Set("amoUrl", a->amo_url);
+  const ff::Verdict v = ff::CheckPermissions(a->permissions, &KnownPermission);
+  base::ListValue missing;
+  for (const std::string& m : v.missing) missing.Append(m);
+  card.Set("missing", std::move(missing));
+  base::ListValue notes;
+  for (const std::string& n : v.notes) notes.Append(n);
+  card.Set("notes", std::move(notes));
+  base::ListValue blockers;
+  for (const std::string& b : v.blockers) blockers.Append(b);
+  card.Set("blockers", std::move(blockers));
+  const extensions::ExtensionId id = ff::IdForGuid(a->guid);
+  card.Set("id", id);
+  const extensions::Extension* installed =
+      extensions::ExtensionRegistry::Get(context_)->GetInstalledExtension(id);
+  card.Set("installed", installed != nullptr);
+  card.Set("busy", Busy(id));
+  return card;
+}
+
+void WebStore::SearchFirefox(const std::string& query,
+                             int page,
+                             JsonCallback done) {
+  const std::string q(base::TrimWhitespaceASCII(query, base::TRIM_ALL));
+  if (q.empty() || q.size() > 200) {
+    std::move(done).Run(base::DictValue(), "Type what you're looking for.");
+    return;
+  }
+  FetchJson(
+      firefox_addons::SearchUrl(AmoApi(), q, std::clamp(page, 1, 50)),
+      base::BindOnce(
+          [](base::WeakPtr<WebStore> self, int page, JsonCallback done,
+             base::DictValue d, std::string error) {
+            if (!self) return;
+            if (!error.empty()) {
+              std::move(done).Run(base::DictValue(), error);
+              return;
+            }
+            base::DictValue out;
+            base::ListValue results;
+            if (const base::ListValue* list = d.FindList("results")) {
+              for (const base::Value& v : *list) {
+                if (!v.is_dict()) continue;
+                base::DictValue card = self->FirefoxCard(v.GetDict());
+                if (!card.empty()) results.Append(std::move(card));
+              }
+            }
+            out.Set("results", std::move(results));
+            out.Set("count", d.FindInt("count").value_or(0));
+            out.Set("page", page);
+            out.Set("pages", d.FindInt("page_count").value_or(1));
+            std::move(done).Run(std::move(out), "");
+          },
+          weak_factory_.GetWeakPtr(), page, std::move(done)));
+}
+
+void WebStore::FirefoxDetail(const std::string& slug_or_guid,
+                             JsonCallback done) {
+  if (slug_or_guid.empty() || slug_or_guid.size() > 255) {
+    std::move(done).Run(base::DictValue(), "That isn't a Firefox add-on.");
+    return;
+  }
+  FetchJson(firefox_addons::DetailUrl(AmoApi(), slug_or_guid),
+            base::BindOnce(
+                [](base::WeakPtr<WebStore> self, JsonCallback done,
+                   base::DictValue d, std::string error) {
+                  if (!self) return;
+                  base::DictValue card;
+                  if (error.empty()) {
+                    card = self->FirefoxCard(d);
+                    if (card.empty())
+                      error = "it isn't a Firefox extension VELOCITY can add";
+                  }
+                  std::move(done).Run(std::move(card), error);
+                },
+                weak_factory_.GetWeakPtr(), std::move(done)));
+}
+
+bool WebStore::InstallFirefox(const std::string& guid) {
+  if (guid.empty() || guid.size() > 255 ||
+      Busy(firefox_addons::IdForGuid(guid))) {
+    return false;
+  }
+  StartFirefoxJob(guid, /*update=*/false);
+  return true;
+}
+
+void WebStore::StartFirefoxJob(const std::string& guid, bool update) {
+  namespace ff = firefox_addons;
+  const extensions::ExtensionId id = ff::IdForGuid(guid);
+  auto job = std::make_unique<Job>();
+  job->id = id;
+  job->guid = guid;
+  job->update = update;
+  job->source = ff::kSource;
+  if (const extensions::Extension* installed =
+          extensions::ExtensionRegistry::Get(context_)->GetInstalledExtension(
+              id)) {
+    job->name = installed->name();
+    job->from_version = installed->VersionString();
+  }
+  Job* j = job.get();
+  jobs_[id] = std::move(job);
+  if (!update && !j->from_version.empty()) {
+    if (system_->StoreOf(id) != ff::kSource) {
+      Finish(id, "it's already in VELOCITY");
+      return;
+    }
+    j->update = true;  // added again: just check for a newer version
+  }
+  FetchJson(ff::DetailUrl(AmoApi(), guid),
+            base::BindOnce(&WebStore::OnFirefoxDetail,
+                           weak_factory_.GetWeakPtr(), id));
+  Changed();
+}
+
+void WebStore::OnFirefoxDetail(const extensions::ExtensionId& id,
+                               base::DictValue detail,
+                               std::string error) {
+  namespace ff = firefox_addons;
+  auto it = jobs_.find(id);
+  if (it == jobs_.end()) return;
+  Job* job = it->second.get();
+  if (!error.empty()) {
+    Finish(id, error == "not found on Firefox Add-ons"
+                   ? "it isn't on Firefox Add-ons (or was taken down)"
+                   : error);
+    return;
+  }
+  std::optional<ff::Addon> a = ff::ParseAddon(detail);
+  if (!a) {
+    Finish(id, "it isn't a Firefox extension VELOCITY can add");
+    return;
+  }
+  if (a->guid != job->guid) {
+    Finish(id, "Firefox Add-ons answered about a different add-on",
+           /*refused=*/true);
+    return;
+  }
+  if (job->name.empty()) job->name = a->name;
+  const int64_t installed_file =
+      static_cast<int64_t>(system_->StoreInfoOf(id).FindDouble("fileId")
+                               .value_or(0));
+  if (!job->from_version.empty() && a->file_id <= installed_file) {
+    Finish(id, "");  // up to date
+    return;
+  }
+  const ff::Verdict v = ff::CheckPermissions(a->permissions, &KnownPermission);
+  if (!v.blockers.empty()) {  // before downloading anything
+    Finish(id, "it can't work in VELOCITY: " + base::JoinString(v.blockers, "; "),
+           /*refused=*/true);
+    return;
+  }
+  if (!v.missing.empty()) {
+    job->notes.push_back(
+        "Parts that need these permissions won't work in VELOCITY: " +
+        base::JoinString(v.missing, ", ") + ".");
+  }
+  for (const std::string& n : v.notes)
+    job->notes.push_back("It won't have " + n + ".");
+  if (!ff::IsAllowedPackageUrl(a->file_url, TestOrigin())) {
+    Finish(id, "Firefox Add-ons pointed to a download outside its servers",
+           /*refused=*/true);
+    return;
+  }
+  if (a->sha256.size() != 64) {
+    Finish(id, "Firefox Add-ons gave no checksum for it", /*refused=*/true);
+    return;
+  }
+  if (a->size > kMaxPackageBytes) {
+    Finish(id, "the package is too big");
+    return;
+  }
+  job->sha256 = a->sha256;
+  job->file_id = a->file_id;
+  job->phase = "downloading";
+  job->loader = MakeLoader(a->file_url, kAmoAnnotation);
+  job->loader->DownloadToTempFile(
+      context_->GetDefaultStoragePartition()
+          ->GetURLLoaderFactoryForBrowserProcess()
+          .get(),
+      base::BindOnce(&WebStore::OnFirefoxDownloaded,
+                     weak_factory_.GetWeakPtr(), id),
+      kMaxPackageBytes);
+  Changed();
+}
+
+void WebStore::OnFirefoxDownloaded(const extensions::ExtensionId& id,
+                                   base::FilePath file) {
+  auto it = jobs_.find(id);
+  if (it == jobs_.end()) return;
+  Job* job = it->second.get();
+  const int error = job->loader->NetError();
+  const GURL final_url = job->loader->GetFinalURL();
+  job->loader.reset();
+  if (file.empty()) {
+    Finish(id, error == net::ERR_INSUFFICIENT_RESOURCES
+                   ? "the package is too big"
+                   : AmoErrorText(error));
+    return;
+  }
+  if (!firefox_addons::IsAllowedPackageUrl(final_url, TestOrigin())) {
+    extensions::GetExtensionFileTaskRunner()->PostTask(
+        FROM_HERE, base::GetDeleteFileCallback(file));
+    Finish(id, "the download was sent outside Firefox Add-ons' servers",
+           /*refused=*/true);
+    return;
+  }
+  job->phase = "verifying";
+  Changed();
+  struct Checked {
+    std::string refusal;
+    base::FilePath dir;
+  };
+  extensions::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::FilePath file, std::string sha256) {
+            Checked c;
+            c.refusal = CheckSha256(file, sha256);
+            if (c.refusal.empty() &&
+                !base::CreateNewTempDirectory("velocity-xpi-", &c.dir)) {
+              c.refusal = "there's no room to unpack it";
+            }
+            if (!c.refusal.empty()) base::DeleteFile(file);
+            return c;
+          },
+          file, job->sha256),
+      base::BindOnce(
+          [](base::WeakPtr<WebStore> self, extensions::ExtensionId id,
+             base::FilePath file, Checked c) {
+            if (!self) return;
+            if (!c.refusal.empty()) {
+              self->Finish(id, c.refusal, /*refused=*/true);
+              return;
+            }
+            auto it = self->jobs_.find(id);
+            if (it == self->jobs_.end()) return;
+            it->second->phase = "converting";
+            self->Changed();
+            // Unzipped in the sandboxed utility process.
+            extensions::ZipFileInstaller::Create(
+                extensions::GetExtensionFileTaskRunner(),
+                base::BindOnce(&WebStore::OnFirefoxUnzipped, self, id))
+                ->LoadFromZipFileInDir(file, c.dir);
+          },
+          weak_factory_.GetWeakPtr(), id, file));
+}
+
+void WebStore::OnFirefoxUnzipped(const extensions::ExtensionId& id,
+                                 const base::FilePath& zip,
+                                 const base::FilePath& dir,
+                                 const std::string& error) {
+  extensions::GetExtensionFileTaskRunner()->PostTask(
+      FROM_HERE, base::GetDeleteFileCallback(zip));
+  auto it = jobs_.find(id);
+  if (it == jobs_.end()) return;
+  if (!error.empty() || dir.empty()) {
+    if (!dir.empty()) {
+      extensions::GetExtensionFileTaskRunner()->PostTask(
+          FROM_HERE, base::GetDeletePathRecursivelyCallback(dir));
+    }
+    Finish(id, "its package couldn't be unpacked");
+    return;
+  }
+  extensions::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
+      FROM_HERE, base::BindOnce(&ConvertOnFileThread, dir, it->second->guid),
+      base::BindOnce(
+          [](base::WeakPtr<WebStore> self, extensions::ExtensionId id,
+             base::FilePath dir, Conversion c) {
+            auto cleanup = [&] {
+              extensions::GetExtensionFileTaskRunner()->PostTask(
+                  FROM_HERE, base::GetDeletePathRecursivelyCallback(dir));
+            };
+            if (!self) {
+              cleanup();
+              return;
+            }
+            auto it = self->jobs_.find(id);
+            if (it == self->jobs_.end()) {
+              cleanup();
+              return;
+            }
+            Job* job = it->second.get();
+            if (!c.error.empty()) {
+              cleanup();
+              self->Finish(id, c.error, c.refused);
+              return;
+            }
+            for (std::string& n : c.notes) job->notes.push_back(std::move(n));
+            if (!c.blockers.empty()) {
+              cleanup();
+              self->Finish(id,
+                           "it can't work in VELOCITY: " +
+                               base::JoinString(c.blockers, "; "),
+                           /*refused=*/true);
+              return;
+            }
+            job->phase = "installing";
+            self->Changed();
+            base::DictValue info;
+            info.Set("guid", job->guid);
+            info.Set("fileId", static_cast<double>(job->file_id));
+            base::ListValue notes;
+            for (const std::string& n : job->notes) notes.Append(n);
+            info.Set("notes", std::move(notes));
+            self->system_->InstallConvertedFromStore(
+                dir, id, firefox_addons::KeyForGuid(job->guid),
+                firefox_addons::kSource, std::move(info),
+                base::BindOnce(
+                    [](base::WeakPtr<WebStore> self, extensions::ExtensionId id,
+                       const extensions::Extension* extension,
+                       const std::u16string& error) {
+                      if (!self) return;
+                      auto it = self->jobs_.find(id);
+                      if (it != self->jobs_.end() && extension) {
+                        it->second->name = extension->name();
+                        it->second->changed = true;
+                      }
+                      self->Finish(id, base::UTF16ToUTF8(error));
+                    },
+                    self, id));
+          },
+          weak_factory_.GetWeakPtr(), id, dir));
 }
 
 base::CallbackListSubscription WebStore::Subscribe(

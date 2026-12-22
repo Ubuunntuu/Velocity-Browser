@@ -31,6 +31,14 @@ class VelocityExtensionsAPIClient : public extensions::ExtensionsAPIClient {
   // functions are refused by VelocityRefusedFunctionsProvider).
   extensions::ManagementAPIDelegate* CreateManagementAPIDelegate()
       const override;
+  // chrome.storage.sync, kept on this computer (sync_storage.h).
+  void AddAdditionalValueStoreCaches(
+      content::BrowserContext* context,
+      const scoped_refptr<value_store::ValueStoreFactory>& factory,
+      extensions::SettingsChangedCallback observer,
+      std::map<extensions::settings_namespace::Namespace,
+               raw_ptr<extensions::ValueStoreCache, CtnExperimental>>* caches)
+      override;
 
  private:
   std::unique_ptr<extensions::MessagingDelegate> messaging_delegate_;

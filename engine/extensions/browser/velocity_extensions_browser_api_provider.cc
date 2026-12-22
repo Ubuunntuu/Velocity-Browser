@@ -2,9 +2,12 @@
 
 #include "extensions/browser/extension_function_registry.h"
 #include "velocity/extensions/browser/api/action_api.h"
+#include "velocity/extensions/browser/api/commands_api.h"
 #include "velocity/extensions/browser/api/context_menus_api.h"
+#include "velocity/extensions/browser/api/extension_module_api.h"
 #include "velocity/extensions/browser/api/notifications_api.h"
 #include "velocity/extensions/browser/api/tabs_windows_api.h"
+#include "velocity/extensions/browser/api/web_navigation_api.h"
 
 namespace velocity {
 
@@ -54,6 +57,15 @@ void VelocityExtensionsBrowserAPIProvider::RegisterExtensionFunctions(
   registry->RegisterFunction<NotificationsClearFunction>();
   registry->RegisterFunction<NotificationsGetAllFunction>();
   registry->RegisterFunction<NotificationsGetPermissionLevelFunction>();
+  // chrome.commands
+  registry->RegisterFunction<CommandsGetAllFunction>();
+  // chrome.extension (the rest is renderer-side)
+  registry->RegisterFunction<ExtensionIsAllowedIncognitoAccessFunction>();
+  registry->RegisterFunction<ExtensionIsAllowedFileSchemeAccessFunction>();
+  registry->RegisterFunction<ExtensionSetUpdateUrlDataFunction>();
+  // chrome.webNavigation
+  registry->RegisterFunction<WebNavigationGetFrameFunction>();
+  registry->RegisterFunction<WebNavigationGetAllFramesFunction>();
 }
 
 }  // namespace velocity

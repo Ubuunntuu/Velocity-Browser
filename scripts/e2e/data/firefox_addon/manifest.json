@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "VELOCITY e2e Firefox add-on",
+  "version": "1.0b1",
+  "description": "Test fixture: a Firefox-style MV2 add-on using browser.* promises.",
+  "browser_specific_settings": {"gecko": {"id": "e2e@velocity.test", "strict_min_version": "115.0"}},
+  "permissions": ["storage", "menus", "tabs", "*://127.0.0.1/*"],
+  "background": {"scripts": ["bg.js"]},
+  "browser_action": {"default_title": "E2E add-on", "browser_style": true},
+  "options_ui": {"page": "options.html", "browser_style": true},
+  "sidebar_action": {"default_panel": "options.html"},
+  "content_scripts": [{"matches": ["*://127.0.0.1/*"], "js": ["cs.js"]}]
+}

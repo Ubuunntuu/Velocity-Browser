@@ -15,6 +15,8 @@
 #include "base/logging.h"
 #include "base/version_info/version_info.h"
 #include "components/enterprise/browser/promotion/promotion_eligibility_checker.h"
+#include "components/value_store/value_store_factory.h"
+#include "extensions/browser/api/storage/value_store_cache.h"
 #include "extensions/browser/api/management/management_api_delegate.h"
 #include "extensions/browser/api/messaging/message_port.h"
 #include "extensions/browser/api/messaging/messaging_delegate.h"
@@ -25,6 +27,7 @@
 #include "extensions/browser/extension_system.h"
 #include "extensions/common/api/webstore_private.h"
 #include "velocity/browser/velocity_window.h"
+#include "velocity/extensions/browser/sync_storage.h"
 #include "velocity/extensions/browser/velocity_extension_system.h"
 #include "velocity/extensions/browser/web_store.h"
 
@@ -456,6 +459,17 @@ VelocityExtensionsAPIClient::GetMessagingDelegate() {
 extensions::ManagementAPIDelegate*
 VelocityExtensionsAPIClient::CreateManagementAPIDelegate() const {
   return new ReadOnlyManagementDelegate();  // the caller owns it
+}
+
+void VelocityExtensionsAPIClient::AddAdditionalValueStoreCaches(
+    content::BrowserContext* context,
+    const scoped_refptr<value_store::ValueStoreFactory>& factory,
+    extensions::SettingsChangedCallback observer,
+    std::map<extensions::settings_namespace::Namespace,
+             raw_ptr<extensions::ValueStoreCache, CtnExperimental>>* caches) {
+  // Owned by the storage frontend (deleted on the backend sequence).
+  (*caches)[extensions::settings_namespace::SYNC] =
+      new LocalSyncValueStoreCache(factory);
 }
 
 void VelocityRefusedFunctionsProvider::RegisterExtensionFunctions(

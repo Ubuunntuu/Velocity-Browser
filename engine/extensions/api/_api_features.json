@@ -1,13 +1,68 @@
 // VELOCITY's extension APIs beyond //extensions' own (same meaning as
 // Chromium's chrome/common/extensions/api/_api_features.json entries).
 {
-  "action": {
+  // Also for Manifest V2's browser_action / page_action (Firefox add-ons
+  // call it as browser.browserAction; velocity_browser_shim.js maps it).
+  "action": [{
     "dependencies": ["manifest:action"],
+    "contexts": ["privileged_extension"]
+  }, {
+    "dependencies": ["manifest:browser_action"],
+    "contexts": ["privileged_extension"]
+  }, {
+    "dependencies": ["manifest:page_action"],
+    "contexts": ["privileged_extension"]
+  }],
+  "commands": {
+    "dependencies": ["manifest:commands"],
     "contexts": ["privileged_extension"]
   },
   "contextMenus": {
     "dependencies": ["permission:contextMenus"],
     "contexts": ["privileged_extension"]
+  },
+  // chrome.extension, as in Chrome (renderer/velocity_extension_hooks_delegate.*).
+  "extension": {
+    "channel": "stable",
+    "extension_types": ["extension"],
+    "contexts": ["privileged_extension"]
+  },
+  "extension.getBackgroundPage": {
+    "contexts": ["privileged_extension"],
+    "disallow_for_service_workers": true
+  },
+  "extension.getExtensionTabs": {
+    "contexts": ["privileged_extension"],
+    "disallow_for_service_workers": true,
+    "max_manifest_version": 2
+  },
+  "extension.getURL": {
+    "contexts": ["privileged_extension", "unprivileged_extension", "content_script"],
+    "max_manifest_version": 2
+  },
+  "extension.getViews": {
+    "channel": "stable",
+    "contexts": ["privileged_extension"],
+    "extension_types": ["extension"],
+    "disallow_for_service_workers": true
+  },
+  "extension.inIncognitoContext": {
+    "contexts": ["privileged_extension", "unprivileged_extension", "content_script"]
+  },
+  "extension.lastError": {
+    "contexts": ["privileged_extension", "unprivileged_extension", "content_script"],
+    "max_manifest_version": 2
+  },
+  "extension.onRequest": {
+    "contexts": ["privileged_extension", "unprivileged_extension", "content_script"],
+    "max_manifest_version": 2
+  },
+  "extension.onRequestExternal": {
+    "max_manifest_version": 2
+  },
+  "extension.sendRequest": {
+    "contexts": ["privileged_extension", "unprivileged_extension", "content_script"],
+    "max_manifest_version": 2
   },
   "notifications": {
     "dependencies": ["permission:notifications"],
@@ -16,6 +71,10 @@
   "tabs": {
     "channel": "stable",
     "extension_types": ["extension"],
+    "contexts": ["privileged_extension"]
+  },
+  "webNavigation": {
+    "dependencies": ["permission:webNavigation"],
     "contexts": ["privileged_extension"]
   },
   "windows": {

@@ -23,6 +23,10 @@ namespace content {
 class BrowserContext;
 }
 
+namespace network {
+class SimpleURLLoader;
+}
+
 namespace extensions {
 struct UpdateManifestResults;
 struct ManifestParseFailure;
@@ -49,9 +53,13 @@ struct ManifestParseFailure;
 // re-approved (stage 2's rule). Installs, updates and refusals go to the
 // security log.
 //
-// Stage 5 (Firefox add-ons) plugs in as another source: each store
-// install records its source ("chrome-web-store"), and the updater asks
-// each source's server about its own extensions.
+// Stage 5 adds Firefox add-ons (addons.mozilla.org) as a second source
+// with the same jobs, update loop and log: search through AMO's public
+// API (shown on velocity://store), download only from AMO, sha256 from
+// the API, unzip in the sandboxed utility process, convert
+// (firefox_addons.*), check compatibility, then the same approval screen.
+// Each install records its source ("chrome-web-store" / "firefox-add-ons")
+// and the updater asks that source about it.
 namespace velocity {
 
 class VelocityExtensionSystem;
@@ -114,6 +122,18 @@ class WebStore {
   // Adds `id` from the store. False if it's already being added or
   // updated.
   bool Install(const extensions::ExtensionId& id);
+
+  // Firefox add-ons (addons.mozilla.org). AMO's API, or the test stand-in's.
+  static GURL AmoApi();
+  using JsonCallback =
+      base::OnceCallback<void(base::DictValue result, std::string error)>;
+  // {results: [add-on cards, see FirefoxCard], count, page, pages}.
+  void SearchFirefox(const std::string& query, int page, JsonCallback done);
+  // One add-on's card, by AMO slug, numeric id or Firefox id.
+  void FirefoxDetail(const std::string& slug_or_guid, JsonCallback done);
+  // Adds the add-on with Firefox id `guid`; its Chrome id is
+  // firefox_addons::IdForGuid(guid). False if it's already being added.
+  bool InstallFirefox(const std::string& guid);
   // Checks every store-installed extension now.
   void CheckForUpdates();
 
@@ -136,6 +156,20 @@ class WebStore {
   struct Job;
 
   void StartJob(const extensions::ExtensionId& id, bool update);
+  void StartFirefoxJob(const std::string& guid, bool update);
+  void OnFirefoxDetail(const extensions::ExtensionId& id,
+                       base::DictValue detail,
+                       std::string error);
+  void OnFirefoxDownloaded(const extensions::ExtensionId& id,
+                           base::FilePath file);
+  void OnFirefoxUnzipped(const extensions::ExtensionId& id,
+                         const base::FilePath& zip,
+                         const base::FilePath& dir,
+                         const std::string& error);
+  // GETs `url` (AMO's API) and parses the JSON off the UI thread.
+  void FetchJson(const GURL& url, JsonCallback done);
+  // The card velocity://store shows for an AMO add-on.
+  base::DictValue FirefoxCard(const base::DictValue& addon) const;
   void OnManifest(const extensions::ExtensionId& id,
                   std::optional<std::string> body);
   void OnParsed(const extensions::ExtensionId& id,
@@ -152,6 +186,8 @@ class WebStore {
   raw_ptr<content::BrowserContext> context_;
   raw_ptr<VelocityExtensionSystem> system_;
   std::map<extensions::ExtensionId, std::unique_ptr<Job>> jobs_;
+  std::map<int, std::unique_ptr<network::SimpleURLLoader>> requests_;
+  int next_request_ = 0;
   int pending_checks_ = 0;  // update jobs still running in this check
   int updated_ = 0;
   int failed_ = 0;

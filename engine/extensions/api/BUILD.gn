@@ -7,11 +7,16 @@ import("//tools/json_schema_compiler/json_schema_api.gni")
 
 velocity_api_schemas = [
   "action.json",
+  "commands.json",
   "context_menus.json",
   "notifications.webidl",
   "tabs.json",
+  "web_navigation.json",
   "windows.json",
 ]
+# Schema only (no generated C++ types): extension.json's events use
+# runtime.MessageSender, which //extensions doesn't compile.
+velocity_api_schema_only = [ "extension.json" ]
 velocity_api_root_namespace = "extensions::api::%(namespace)s"
 velocity_api_include_rules = "extensions/common/api:extensions::api::%(namespace)s"
 
@@ -25,7 +30,7 @@ group("api") {
 }
 
 generated_json_strings("generated_api_json_strings") {
-  sources = velocity_api_schemas
+  sources = velocity_api_schemas + velocity_api_schema_only
   bundle_name = "Velocity"
   root_namespace = velocity_api_root_namespace
   schema_include_rules = velocity_api_include_rules

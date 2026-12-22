@@ -144,13 +144,19 @@ VelocityBrowserContext::~VelocityBrowserContext() {
   // handler, a pref observer while prefs_ is being destroyed) must not
   // build a new one on top of half-destroyed settings.
   destroying_ = true;
+  // No longer a valid context for //extensions (as in Chrome, where the
+  // profile leaves the ProfileManager before it's destroyed): objects
+  // destroyed with the services below check this before using other
+  // services. Otherwise a message still queued for an extension worker
+  // that never started reached a shut-down service on exit (NOTREACHED in
+  // ~ExtensionMessagePort, seen with Privacy Badger and OneTab).
+  VelocityExtensionsBrowserClient::ContextDestroyed(this);
   // Per-profile services (extension system, its workers and hosts) shut
   // down first, while everything they use still exists.
   if (services_started_) {
     BrowserContextDependencyManager::GetInstance()
         ->DestroyBrowserContextServices(this);
   }
-  VelocityExtensionsBrowserClient::ContextDestroyed(this);
   DiscardUndecidedDangerousDownloads();  // before the list stops updating
   download_history_.reset();  // stops observing before the manager goes
   // The DownloadManager belongs to the BrowserContext base class and shuts

@@ -43,7 +43,10 @@ class LabelButton;
 // - "Add to VELOCITY" (stage 4) left of the icons while the active tab is
 //   an extension's Chrome Web Store page: adds it through
 //   web_store.* and opens velocity://store to show the progress, which
-//   then moves on to the approval screen. The puzzle menu's "Get
+//   then moves on to the approval screen. On an add-on's page on
+//   addons.mozilla.org (stage 5) it opens velocity://store/?firefox=<slug>
+//   instead, which shows whether the add-on can work here before anything
+//   is added. The puzzle menu's "Get
 //   extensions" opens velocity://store.
 // Private windows only get the button, which says extensions don't run
 // there.
@@ -162,6 +165,7 @@ class ExtensionsToolbar : public views::View,
   raw_ptr<views::ImageButton> menu_button_ = nullptr;
   raw_ptr<views::LabelButton> add_button_ = nullptr;
   extensions::ExtensionId add_id_;  // the store page's extension
+  std::string add_firefox_;  // or the AMO page's add-on (its slug)
   base::CallbackListSubscription store_subscription_;
   std::vector<std::unique_ptr<Item>> items_;
   base::WeakPtr<ExtensionsMenuView> menu_;  // the open puzzle menu

@@ -8,6 +8,7 @@
 #include "extensions/renderer/native_extension_bindings_system.h"
 #include "extensions/renderer/resource_bundle_source_map.h"
 #include "velocity/extensions/renderer/grit/velocity_extensions_renderer_resources.h"
+#include "velocity/extensions/renderer/velocity_extension_hooks_delegate.h"
 #include "velocity/extensions/renderer/velocity_tabs_hooks_delegate.h"
 
 namespace velocity {
@@ -15,6 +16,9 @@ namespace velocity {
 void VelocityExtensionsRendererAPIProvider::AddBindingsSystemHooks(
     extensions::Dispatcher* dispatcher,
     extensions::NativeExtensionBindingsSystem* bindings_system) const {
+  bindings_system->api_system()->RegisterHooksDelegate(
+      "extension", std::make_unique<extensions::VelocityExtensionHooksDelegate>(
+                       bindings_system->messaging_service()));
   bindings_system->api_system()->RegisterHooksDelegate(
       "tabs", std::make_unique<VelocityTabsHooksDelegate>(
                   bindings_system->messaging_service()));

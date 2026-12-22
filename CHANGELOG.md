@@ -299,6 +299,31 @@
   more access is turned off until re-approved. Added, updated and refused
   packages are in velocity://security. e2e suites `store` and (opt-in,
   live) `store_live`.
+- Extensions, stage 5: Firefox add-ons. velocity://store searches
+  addons.mozilla.org (results shown in VELOCITY's page, each saying before
+  download whether it should work, which parts won't, or that it can't);
+  an AMO link or "Add to VELOCITY" on an add-on's page shows its card
+  first. Packages come only from Mozilla's servers over https and must
+  match the sha256 AMO publishes; they're unzipped in the sandboxed
+  process and adapted (Firefox's promise-based `browser.*` API added to
+  every script and page, Firefox-only manifest keys dropped with a note,
+  versions, icons and shortcuts Chromium refuses fixed) under a stable
+  id, then stay off until approved ("From Firefox Add-ons", with notes).
+  Manifest V2 add-ons are allowed with a plain note. Updated every 5 hours
+  with the Chrome Web Store ones. e2e suite `firefox`.
+- Extensions, real-world testing (`compat_live`, both stores; table in
+  docs/EXTENSIONS.md): uBlock Origin Lite, Dark Reader, Bitwarden, Proton
+  Pass, 1Password, Privacy Badger, SponsorBlock, Google Translate, OneTab
+  from the Chrome Web Store and uBlock Origin, Dark Reader, Bitwarden,
+  Proton Pass, Privacy Badger, SponsorBlock, Simple Translate, OneTab from
+  Firefox Add-ons now install, start and open their popups; add-ons that
+  need Firefox containers are refused up front. New APIs:
+  `chrome.webNavigation`, `chrome.commands` (no shortcuts bound yet),
+  `chrome.extension`, every tab event (some don't fire yet),
+  `storage.sync` (kept on this computer only).
+- Fixed (extensions): crash when an extension asked for `clipboardRead`
+  (Bitwarden); crash in `i18n.getAcceptLanguages` (Google Translate);
+  crash on exit after an extension's background failed to start.
 - Extensions toolbar works like Chrome's: extension icons are no longer on
   the toolbar by default. The puzzle menu lists each extension with its
   icon (click = what its toolbar icon does), an on/off switch and a pin

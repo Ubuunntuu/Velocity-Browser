@@ -9,6 +9,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/strings/escape.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/timer/timer.h"
@@ -55,6 +56,7 @@
 #include "velocity/browser/velocity_window.h"
 #include "velocity/extensions/api/action.h"
 #include "velocity/extensions/browser/api/context_menus_api.h"
+#include "velocity/extensions/browser/firefox_addons.h"
 #include "velocity/extensions/browser/page_context_menu.h"
 #include "velocity/extensions/browser/tabs_bridge.h"
 #include "velocity/extensions/browser/velocity_extension_system.h"
@@ -946,6 +948,7 @@ base::DictValue ExtensionsToolbar::Describe(VelocityWindow* window) {
     add.Set("enabled", t->add_button_->GetEnabled());
     add.Set("label", t->add_button_->GetText());
     add.Set("id", t->add_id_);
+    add.Set("firefox", t->add_firefox_);
     out.Set("addButton", std::move(add));
     out.Set("menuOpen", t->menu_ && t->menu_->GetWidget()
                             ? static_cast<int>(t->menu_->row_count())
@@ -1101,17 +1104,28 @@ void ExtensionsToolbar::AskRemove(const extensions::ExtensionId& id) {
 
 void ExtensionsToolbar::UpdateAddButton() {
   add_id_.clear();
+  add_firefox_.clear();
   WebStore* store = context_ ? SystemFor(context_)->web_store() : nullptr;
   content::WebContents* tab =
       window_ ? window_->tab_at(window_->active_tab_index()) : nullptr;
   if (store && tab) {
-    if (auto id = web_store::IdFromStoreUrl(tab->GetLastCommittedURL(),
-                                            WebStore::TestOrigin())) {
+    const GURL& url = tab->GetLastCommittedURL();
+    if (auto id = web_store::IdFromStoreUrl(url, WebStore::TestOrigin())) {
       add_id_ = *id;
+    } else if (auto slug = firefox_addons::SlugFromAmoUrl(
+                   url, WebStore::TestOrigin())) {
+      add_firefox_ = *slug;
     }
   }
   const bool was_visible = add_button_->GetVisible();
-  add_button_->SetVisible(!add_id_.empty());
+  add_button_->SetVisible(!add_id_.empty() || !add_firefox_.empty());
+  if (!add_firefox_.empty()) {
+    add_button_->SetText(u"Add to VELOCITY");
+    add_button_->SetEnabled(true);
+    add_button_->SetTooltipText(
+        u"See whether this Firefox add-on can work in VELOCITY, then add "
+        u"it. It stays off until you approve it.");
+  }
   if (!add_id_.empty()) {
     const bool installed =
         extensions::ExtensionRegistry::Get(context_)->GetInstalledExtension(
@@ -1130,6 +1144,14 @@ void ExtensionsToolbar::UpdateAddButton() {
 }
 
 void ExtensionsToolbar::AddFromStorePage() {
+  if (!add_firefox_.empty() && window_) {
+    // Nothing is added yet: the store page shows the add-on's card first.
+    window_->OpenTabForExtension(
+        GURL("velocity://store/?firefox=" +
+             base::EscapeQueryParamValue(add_firefox_, /*use_plus=*/false)),
+        window_->tab_count(), /*active=*/true);
+    return;
+  }
   if (add_id_.empty() || !context_) return;
   WebStore* store = SystemFor(context_)->web_store();
   if (!store) return;

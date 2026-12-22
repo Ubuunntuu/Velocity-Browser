@@ -24,6 +24,8 @@ constexpr APIPermissionInfo::InitInfo kPermissions[] = {
      APIPermissionInfo::kFlagRequiresManagementUIWarning},
     {APIPermissionID::kNotifications, "notifications",
      APIPermissionInfo::kFlagDoesNotRequireManagedSessionFullLoginWarning},
+    {APIPermissionID::kWebNavigation, "webNavigation",
+     APIPermissionInfo::kFlagRequiresManagementUIWarning},
 };
 
 }  // namespace

@@ -9,14 +9,46 @@
     "extension_types": ["extension"]
   },
   // chrome.scripting's API is in //extensions; only its permission is
-  // defined by Chrome.
+  // defined by Chrome. Manifest V2 too: Firefox allows it there, and
+  // converted Firefox add-ons use it for tabs.executeScript.
   "scripting": {
     "channel": "stable",
-    "extension_types": ["extension"],
-    "min_manifest_version": 3
+    "extension_types": ["extension"]
   },
   "tabs": {
     "channel": "stable",
+    "extension_types": ["extension"]
+  },
+  // Ported from //chrome (browser/api/web_navigation_api.*).
+  "webNavigation": {
+    "channel": "stable",
+    "extension_types": ["extension"]
+  },
+  // Registered by //extensions, but their features live in //chrome. With
+  // no feature at all, an extension asking for one hits a DCHECK
+  // (permissions_parser.cc; Bitwarden asks for clipboardRead). VELOCITY
+  // doesn't implement them, so they're defined as unavailable here: the
+  // permission is dropped with a warning ("Not available in VELOCITY" on
+  // velocity://extensions) and the extension loads without it. (Pages,
+  // popups included, can still copy with navigator.clipboard on a click.)
+  "clipboardRead": {
+    "channel": "trunk",
+    "extension_types": ["extension"]
+  },
+  "clipboardWrite": {
+    "channel": "trunk",
+    "extension_types": ["extension"]
+  },
+  "crashReportPrivate": {
+    "channel": "trunk",
+    "extension_types": ["extension"]
+  },
+  "lockWindowFullscreenPrivate": {
+    "channel": "trunk",
+    "extension_types": ["extension"]
+  },
+  "newTabPageOverride": {
+    "channel": "trunk",
     "extension_types": ["extension"]
   }
 }

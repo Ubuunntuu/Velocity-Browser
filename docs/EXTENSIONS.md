@@ -131,22 +131,43 @@ stage 1; only those marked "tested" have been shown to work):
 - **Present, untested:** `alarms`, `declarativeNetRequest`, `webRequest`,
   `i18n`, `permissions`, `offscreen`, `idle`, `dns`,
   `cookies`, `management`, `power`, `userScripts`, `clipboard`, `proxy`,
-  `storage.sync`/`session`/`managed`, plus device APIs Chrome limits to apps
+  `storage.session`/`managed`, plus device APIs Chrome limits to apps
   (`usb`, `hid`, `serial`, `bluetooth*`, `socket`).
+- **Exercised by real extensions (stage 5, see the compatibility table):**
+  `declarativeNetRequest` (uBlock Origin Lite), `webRequest` +
+  `webRequestBlocking` in MV2 (uBlock Origin from Firefox Add-ons),
+  `i18n.getAcceptLanguages` (Google Translate; it crashed before the
+  `intl.accept_languages` pref was registered).
+- **`storage.sync`** (stage 5): there's no account sync, so it's kept on
+  this computer only (profile folder "Sync Extension Settings", Chrome's
+  sync quotas: 100 KB, 8 KB per item, 512 items), never uploaded.
+  `engine/extensions/browser/sync_storage.*`. Dark Reader's settings
+  failed without it.
 
 APIs that live only in `//chrome` (not available; calling them finds
 `chrome.tabs` etc. undefined):
 
-- Browser UI: `tabGroups`, `browserAction` / `pageAction` (MV2),
-  `commands` (keyboard shortcuts), `sidePanel`, `omnibox`. (`tabs`,
+- Browser UI: `tabGroups`, `sidePanel`, `omnibox`. (`tabs`,
   `windows`, `action` and `contextMenus` are provided by VELOCITY since
-  stage 3, see below.)
+  stage 3, see below; `browserAction` / `pageAction` in MV2 are served by
+  `action` since stage 5; `commands` since stage 5: `getAll` and
+  `onCommand`, but VELOCITY doesn't bind extension shortcuts yet, so every
+  command reports no shortcut and `onCommand` never fires.)
 - Browser data: `bookmarks`, `history`, `downloads`, `sessions`,
   `topSites`, `browsingData`, `readingList`, `contentSettings`, `privacy`,
   `fontSettings`.
-- Other: `webNavigation`, `identity`, `debugger`,
+- Other: `identity`, `debugger`,
   `pageCapture`, `tabCapture`, `desktopCapture`, `tts`, `gcm`,
-  `declarativeContent`, `extension` (legacy).
+  `declarativeContent`. (`webNavigation` and `extension` are provided
+  since stage 5, below.)
+- Permissions `//extensions` registers but only `//chrome` defines
+  (`clipboardRead`, `clipboardWrite`, `crashReportPrivate`,
+  `lockWindowFullscreenPrivate`, `newTabPageOverride`): asking for one
+  hit a DCHECK and crashed the browser (Bitwarden asks for
+  `clipboardRead`). Since stage 5 they're defined as unavailable: the
+  extension loads without them and its card lists them under "Not
+  available in VELOCITY". Pages and popups can still copy with
+  `navigator.clipboard` on a click.
 - Install: the Chrome Web Store's own install flow (`webstorePrivate`, the
   store page's "Add to Chrome"): the store only offers it to Chrome and
   its implementation lives in `//chrome`. Stage 4 installs from the store
@@ -246,16 +267,7 @@ Rules (on top of stages 1–2):
 
 ### How stage 5 fits
 
-Firefox add-ons come in as a second source next to the Chrome Web Store
-(stage 4, below): AMO's public API for the add-on's page and package,
-the `.xpi` (a zip, not a CRX: no CRX signature to check) checked against
-the sha256 AMO publishes and against Mozilla's signature on the
-package, unpacked through the same sandboxed unpacker, and recorded with
-`velocity_store = "firefox-add-ons"` so `WebStore`'s update loop asks
-AMO about it. Firefox-only APIs (`browser.*` with no Chrome counterpart)
-are listed under "not available in VELOCITY" on the approval screen,
-like Chrome-only permissions today. velocity://store gets a second search
-box and the toolbar button shows on addons.mozilla.org pages too.
+See "Firefox add-ons (stage 5)" below.
 
 ## Getting extensions from the Chrome Web Store (stage 4)
 
@@ -333,6 +345,176 @@ store's publisher signature. That check is covered by unit tests with
 Chromium's own store-signed test packages and by the live suite against
 the real store.
 
+## Firefox add-ons (stage 5)
+
+**Where.** velocity://store has a **Find Firefox add-ons** search: it asks
+addons.mozilla.org's public API (v5, `/api/v5/addons/search/`, no cookies,
+only the search words) and shows the results in VELOCITY's page: name,
+summary, users, rating, "Recommended by Mozilla", and a verdict before
+anything is downloaded:
+
+- "Should work in VELOCITY.";
+- "Parts won't work in VELOCITY: it uses <permissions>…" (permissions the
+  add-on declares that VELOCITY doesn't have on this build, checked
+  against Chromium's own permission features, e.g. `dns`, `privacy`,
+  `theme`, `sessions`) with an **Add anyway** button;
+- "Can't work in VELOCITY: …" with no button (today: add-ons that require
+  Firefox containers, `contextualIdentities`).
+
+Pasting an addons.mozilla.org link in **Add from a store link**, or
+clicking **Add to VELOCITY** in the toolbar on an add-on's page there,
+opens velocity://store/?firefox=<slug> with that add-on's card: nothing is
+added without a click on the card.
+
+**Install path** (`web_store.*`, `firefox_addons.*`):
+
+1. AMO's API for the add-on (by its Firefox id) → the current file's id,
+   URL, size and sha256. No checksum → refused.
+2. Download only from https addons.mozilla.org / *.addons.mozilla.net /
+   addons.cdn.mozilla.net (the final URL after redirects too), max 256 MB,
+   no cookies; sha256 must match AMO's.
+3. Unzip in the sandboxed utility process (`//extensions`'
+   `ZipFileInstaller`).
+4. Convert on a background thread (manifest ≤ 1 MB, ≤ 20,000 files):
+   - the manifest's own Firefox id must be the one asked for (else
+     refused: "a different add-on");
+   - Firefox-only keys dropped (`browser_specific_settings`,
+     `sidebar_action`, `protocol_handlers`, `user_scripts`,
+     `chrome_settings_overrides`, `chrome_url_overrides`, `omnibox`, …),
+     each visible loss noted; `menus` → `contextMenus`; a version Chromium
+     can't read (`1.2.3b4`) becomes `1.2.3` with `version_name` kept for
+     display; SVG icons (Chromium can't decode them) dropped; keyboard
+     shortcut suggestions dropped (Chromium refuses some Firefox ones,
+     e.g. `F1` or more than 4, and VELOCITY doesn't bind them yet); with
+     both `browser_action` and `page_action`, the toolbar one stays;
+   - **`browser.*`**: `velocity_browser_shim.js` is added first to the
+     background (MV2 scripts or page; an MV3 `scripts` background becomes
+     a generated service worker that imports it, noted), every content
+     script and every HTML page. It's Firefox's API over `chrome.*`:
+     promises in MV2 too, `runtime.onMessage` listeners may reply by
+     returning a promise, `menus` / `browserAction` / `pageAction` names,
+     `runtime.getBrowserInfo`, and MV2 `tabs.executeScript` / `insertCSS`
+     / `removeCSS` through `chrome.scripting` (files only; code strings are
+     refused, as Chromium never runs them). Chromium 159 defines its own
+     `browser` (plain `chrome.*` under another name, callbacks in MV2), so
+     the shim replaces it in the add-on's own contexts. It also fills in
+     `chrome.browserAction`, `chrome.menus` and MV2
+     `chrome.tabs.executeScript` when missing (some Firefox builds call
+     them on `chrome.*`). An add-on that injects scripts gets the shim as a
+     content script on the hosts it already has (never more) and, in MV2,
+     the `scripting` permission (listed before approval);
+   - a scan of its scripts for Firefox-only APIs (sidebar, containers,
+     `dns.resolve`, `filterResponseData`, theme, …) adds a plain note;
+   - blockers (refused with the reason): not manifest version 2 or 3; a
+     theme, dictionary or language pack; an MV3 background page; required
+     Firefox containers; translation files with message names Chromium
+     rejects; an unreadable version.
+5. Install the prepared folder with `CrxInstaller` under a stable id:
+   the manifest gets `"key" = base64(SHA-256("velocity-firefox-addon:" +
+   Firefox id))`, so the add-on keeps its id across updates and reinstalls
+   (and can't collide with a Chrome Web Store id). **Off until approved**
+   on velocity://extensions, like everything else; its card says "From
+   Firefox Add-ons" and lists "Notes from adding it".
+
+**Manifest V2.** Most Firefox add-ons are MV2. Chromium 159's
+`//extensions` still loads and runs MV2 (the switch that disables it,
+`ManifestV2Handler`, only exists in `//chrome`). Checked by hand and by the
+compatibility run: uBlock Origin's and Dark Reader's Firefox MV2 builds
+run their background pages and work. Decision: MV2 add-ons are allowed,
+with a plain note ("built for Manifest V2 … may stop working in a later
+version"). Reversible: making MV2 a blocker is one line in
+`firefox_addons::ConvertManifest`.
+
+**Updates.** Every 5 hours with the Chrome Web Store ones (and on "Check
+for updates"): for each Firefox add-on VELOCITY added (its source and
+Firefox id are in its prefs, `velocity_store` / `velocity_store_info`),
+ask AMO for its current file; a higher file id than the one installed →
+the same download, checksum, conversion and install as above, as an
+update. The stage 2 rule applies as for any update: one that asks for
+more access is turned off until approved again (the same CrxInstaller
+path as Chrome Web Store updates; the e2e suite covers an update that
+keeps the same access).
+
+**What is and isn't verified.** Checked: the package comes over https from
+Mozilla's hosts and matches the sha256 Mozilla's API publishes for that
+add-on; the package says it's that add-on. Not checked: Mozilla's own
+signature inside the `.xpi` (`META-INF/mozilla.rsa`). So the guarantee is
+"what addons.mozilla.org serves for this add-on", resting on AMO's TLS
+and its API, not on an independent signature like the Chrome Web Store
+path's publisher proof.
+
+**Security log.** "Extension added (from Firefox Add-ons): off until you
+approve it", updates, and every refusal ("Refused to install an
+extension (from Firefox Add-ons: …)"): checksum mismatch, a different
+add-on, a download outside Mozilla's servers, can't work in VELOCITY.
+
+## Compatibility (stage 5)
+
+`scripts/e2e/run.sh compat_live` (opt-in, needs the internet;
+`COMPAT=cws` or `COMPAT=amo`) adds each extension from the real store,
+approves it and checks: its background starts and what it logs, its
+toolbar popup opens and renders, and where there's a simple probe, that
+it does its job on a real page. "Works" = all of that including the
+probe; "Runs" = installs, background up, popup renders, main job not
+exercised (no accounts signed in, nothing filled). Run 2026-12-21,
+Chromium 159.
+
+**Chrome Web Store**
+
+| Extension | Version | Result | Not available in VELOCITY / notes |
+|---|---|---|---|
+| uBlock Origin Lite | 2026.1218.1630 | Works (blocks an ad script) | — |
+| Dark Reader | 4.9.135 | Works (darkens a light page) | `fontSettings` (font options). Leaves sites that are already dark alone (VELOCITY asks sites for dark by default). |
+| Bitwarden | 2026.11.2 | Runs | `privacy`, `sidePanel`, `clipboardRead`/`clipboardWrite` |
+| Proton Pass | 1.46.0 | Runs | `privacy` |
+| 1Password | 8.12.50.20 | Runs (its toolbar button opened no popup in this run; not looked into) | `downloads`, `management`, `privacy` |
+| Privacy Badger | 2026.9.15.2 | Runs | `privacy` (can't change WebRTC / prefetch settings) |
+| SponsorBlock | 6.1.6 | Runs | — |
+| Google Translate | 2.0.18 | Runs | — |
+| OneTab | 2.24 | Runs | `bookmarks`, `favicon`, `readingList`, `tabGroups` |
+| uBlock Origin (MV2) | — | Not offered | The store no longer serves it ("isn't available from the Chrome Web Store"); use the Firefox Add-ons build. |
+
+**Firefox Add-ons**
+
+| Add-on | Version | Result | Not available in VELOCITY / notes |
+|---|---|---|---|
+| uBlock Origin | 1.78.0 | Works (blocks an ad script) | MV2. `dns`, `privacy`; SVG icon replaced |
+| Dark Reader | 4.9.137 | Works (darkens a light page) | MV2. `theme` |
+| Bitwarden | 2026.11.2 | Runs | MV2. `privacy`, clipboard permissions, its sidebar |
+| Proton Pass | 1.46.0 | Runs | MV3 (background scripts → service worker). `privacy` |
+| Privacy Badger | 2026.9.15 | Runs | MV2. `privacy` |
+| SponsorBlock | 6.1.7 | Runs | MV2 |
+| Simple Translate | 3.1.0 | Runs | MV3 (background scripts → service worker) |
+| OneTab | 2.25 | Runs | `bookmarks`, `tabGroups`, address-bar suggestions |
+| Tree Style Tab | 4.5.2 | Refused | Needs Firefox containers; also built around Firefox's sidebar |
+| Firefox Multi-Account Containers | 8.4.1 | Refused | Needs Firefox containers |
+
+**Fixed while testing** (each found by this run): a crash when an
+extension asked for `clipboardRead` (Bitwarden); a crash in
+`i18n.getAcceptLanguages` (Google Translate); a crash on exit after an
+extension's worker failed to start (Privacy Badger, OneTab: the profile
+now stops being a valid extensions context before its services are
+destroyed, as in Chrome); background workers that died on their first
+line for want of `chrome.webNavigation` (Privacy Badger, password
+managers), `chrome.commands` (OneTab) or `chrome.tabs.onReplaced` and the
+other tab events (Privacy Badger); Bitwarden's popup blank without
+`chrome.extension`; Dark Reader's settings lost without `storage.sync`;
+Firefox builds: SVG icons and keyboard shortcuts Chromium refuses,
+`chrome.browserAction` / `chrome.tabs.executeScript` called directly,
+Chromium's own `browser` hiding the shim.
+
+**Ported from `//chrome` in stage 5** (copied under `//velocity`, not
+patched): `webNavigation` (all events but `onTabReplaced`, which VELOCITY
+never needs since a suspended tab keeps its id; `getFrame`,
+`getAllFrames`; same URL filters and details; private windows never
+report; approval text "See the address of every page you visit"),
+`commands` (see above), `extension` (`getBackgroundPage`, `getViews`,
+`inIncognitoContext` always false, `isAllowedIncognitoAccess` false,
+`isAllowedFileSchemeAccess`, MV2 `getURL` / `sendRequest`). The tab
+events `onMoved`, `onHighlighted`, `onDetached`, `onAttached`,
+`onReplaced`, `onZoomChange` and `windows.onBoundsChanged` are declared
+(listeners can be added) but don't fire yet.
+
 ## Testing
 
 - `scripts/e2e/run.sh extensions` (18 checks, 3 launches) loads
@@ -394,6 +576,23 @@ the real store.
   still listed after a restart; no button in private windows. The toolbar
   button is pressed through the developer-build-only `testClickAdd`
   message.
+- `scripts/e2e/run.sh firefox` (7 checks) runs a local stand-in for
+  addons.mozilla.org (API v5 search and detail, add-on pages, `.xpi`
+  packages zipped from `scripts/e2e/data/firefox_addon`, a Firefox-style
+  MV2 add-on) and checks: search results on velocity://store with
+  verdicts ("Should work", "Parts won't work… Add anyway"), no cookies,
+  nothing downloaded by searching; an AMO link pasted, and "Add to
+  VELOCITY" on an add-on's page, show the card first; refused: a checksum
+  mismatch, an MV3 background page, a package that's another add-on,
+  nothing installed; added: converted (`1.0b1` shown, MV2 and sidebar
+  notes, "From Firefox Add-ons"), off, background not started; approved:
+  `browser.storage` promises, a promise-returning `onMessage` listener
+  answering the content script, `runtime.getBrowserInfo`,
+  `tabs.executeScript` of a file (with `browser.*` inside it),
+  `browserAction` badge, the options page with `browser.*`; update to a
+  newer AMO file stays on; all of it in velocity://security.
+- `scripts/e2e/run.sh compat_live` (opt-in, internet): the compatibility
+  run above.
 - `scripts/e2e/run.sh store_live` (opt-in, needs the internet) adds uBlock
   Origin Lite from the real store through the paste-a-link form: Google's
   package with its publisher signature verified, installed off.
@@ -405,5 +604,9 @@ the real store.
   `PermissionSummaryTest.*` (plain-language descriptions, site lists,
   what an approval covers), `ContextMenusTest.*` (which items show for
   which right-click, URL patterns, saved items),
-  `ExtensionNavigationTargetTest.*` (what extensions may open) and
-  `NotificationText.ExtensionsAreNamedLikeSites`.
+  `ExtensionNavigationTargetTest.*` (what extensions may open),
+  `NotificationText.ExtensionsAreNamedLikeSites`, `WebStoreTest.*` and
+  `FirefoxAddonsTest.*` (AMO answers, stable ids, URLs and allowed
+  hosts, permission verdicts, version conversion, manifest conversion,
+  blockers, the shim in pages and for injected scripts, SVG icons and
+  shortcuts).

@@ -1,5 +1,7 @@
 #include "velocity/extensions/browser/tabs_bridge.h"
 
+#include "velocity/extensions/browser/api/web_navigation_api.h"
+
 #include <map>
 #include <memory>
 #include <optional>
@@ -403,6 +405,7 @@ void AttachTab(content::WebContents* contents, content::WebContents* replaces) {
   } else {
     helper->AnnounceSoon();
   }
+  web_navigation::TabAttached(contents);
 }
 
 void OnWindowUpdated(VelocityWindow* window) {

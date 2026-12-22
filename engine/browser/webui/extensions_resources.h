@@ -198,7 +198,8 @@ function card(x) {
   title.append(el('div', 'version', 'Version ' + x.version));
   title.append(el('div', 'source', x.source === 'folder'
       ? 'From folder: ' + x.path
-      : x.source === 'store' ? 'From the Chrome Web Store' : 'Signed package'));
+      : x.source === 'store' ? 'From ' + (x.storeName || 'the Chrome Web Store')
+      : 'Signed package'));
   top.append(title);
   top.append(el('span', 'pill ' + x.state, STATES[x.state] || x.state));
   c.append(top);
@@ -216,6 +217,13 @@ function card(x) {
     c.append(el('p', 'muted',
         'It asks for features VELOCITY doesn\'t have yet, so parts of it ' +
         'may not work: ' + x.access.unsupported.join(', ')));
+  }
+  // A Firefox add-on adapted to run here: what VELOCITY noticed doing so.
+  if (x.notes && x.notes.length) {
+    c.append(el('h2', '', 'Notes from adding it'));
+    const ul = el('ul', 'notes');
+    for (const n of x.notes) ul.append(el('li', 'muted', n));
+    c.append(ul);
   }
 
   const b = el('div', 'buttons');

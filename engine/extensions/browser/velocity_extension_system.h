@@ -1,6 +1,7 @@
 #ifndef VELOCITY_EXTENSIONS_BROWSER_VELOCITY_EXTENSION_SYSTEM_H_
 #define VELOCITY_EXTENSIONS_BROWSER_VELOCITY_EXTENSION_SYSTEM_H_
 
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -82,6 +83,19 @@ class VelocityExtensionSystem : public extensions::ExtensionSystem,
                         const std::string& source,
                         crx_file::VerifierFormat format,
                         LoadCallback done);
+  // Installs an add-on another store sent as a zip, unzipped and converted
+  // into `dir` (web_store.* / firefox_addons.*): its id comes from
+  // `public_key` (base64). `info` is kept with its prefs ({guid, fileId,
+  // notes: [plain-language things to know]}) and shown before approval.
+  // Same rules as InstallFromStore.
+  void InstallConvertedFromStore(const base::FilePath& dir,
+                                 const extensions::ExtensionId& id,
+                                 const std::string& public_key,
+                                 const std::string& source,
+                                 base::DictValue info,
+                                 LoadCallback done);
+  // What InstallConvertedFromStore kept ({} if nothing).
+  base::DictValue StoreInfoOf(const extensions::ExtensionId& id) const;
   // The store `id` was installed from; "" for folders and .crx files.
   std::string StoreOf(const extensions::ExtensionId& id) const;
   // Store installs and updates (null in private profiles / before init).
@@ -198,7 +212,8 @@ class VelocityExtensionSystem : public extensions::ExtensionSystem,
   std::unique_ptr<extensions::InstallStageTracker> install_stage_tracker_;
   std::unique_ptr<extensions::Blocklist> blocklist_;
   std::unique_ptr<WebStore> web_store_;
-  std::set<extensions::ExtensionId> store_installs_;  // in progress
+  // Store installs in progress -> their source.
+  std::map<extensions::ExtensionId, std::string> store_installs_;
   base::OneShotEvent ready_;
   bool initialized_ = false;
   base::WeakPtrFactory<VelocityExtensionSystem> weak_factory_{this};
